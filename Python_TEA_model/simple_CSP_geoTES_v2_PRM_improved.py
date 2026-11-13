@@ -21,6 +21,17 @@ from ExplorationCost import ExplorationCost
 from InjectionPumpingCost import InjectionPumpingCost
 from ProductionPumpingCost import ProductionPumpingCost
 
+# Add in Cold UTES Code
+# Resolve the path to the 'Cold UTES' directory
+# This is temporary: but in the meantime each user will have to 
+# manually specify the path from this directory to the one that contains
+# the Cold-UTES code
+target_dir = Path(__file__).resolve().parent.parent.parent.parent / "FY25_Data_Center_Cooling/FY25_DMA_Initiative_Cold_UTES/TEA Codes/"
+sys.path.insert(0, str(target_dir))
+
+# Now import the file normally (without .py)
+from components.UTES_class import UTES
+
 
 def ensure_output_folder(path: Path) -> None:
     if not path.exists():
@@ -72,7 +83,7 @@ def main() -> None:
 
     mirror_type = "Parabolic trough"
     nominal_DNI = 950.0
-    solar_multiple = 2.5        
+    solar_multiple = 1.75        
     initial_size = 100.0
     CSP_Tmax = 250.0
     CSP_Tmin = 100.0

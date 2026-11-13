@@ -75,7 +75,7 @@ def main() -> None:
 
     mirror_type = "Parabolic trough"
     nominal_DNI = 950.0
-    solar_multiple = 4.35
+    solar_multiple = 1
     initial_size = 100.0
     CSP_Tmax = 250.0
     CSP_Tmin = 100.0
