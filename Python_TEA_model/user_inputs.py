@@ -88,6 +88,12 @@ ltpc_costs = {
 # ==========================================
 reversible_wells = False        # Are charge production wells used as discharge injection wells (and charge injection wells used as discharge production wells)
 
+gtes_well_pattern = {
+    "enabled": False,          # False uses original direct well sizing
+    "production": 1,           # 1 or 2 production wells per pattern
+    "injection_per_production": 6,
+}
+
 gtes_settings = {
     "recovery" : 0.95 ,           # Fraction of input thermal energy that is recovered
     "Tinit" : 50,                 # Initial reservoir temperature, C

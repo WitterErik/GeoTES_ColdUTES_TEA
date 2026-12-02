@@ -49,6 +49,8 @@ def initialize_plant():
         settings["fluid"],
         settings["mode"],
         n_years,
+        user_inputs.gtes_well_pattern,
+        user_inputs.reversible_wells,
     )
 
     (
