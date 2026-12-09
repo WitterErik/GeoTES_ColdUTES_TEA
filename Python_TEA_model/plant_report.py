@@ -176,7 +176,13 @@ def print_report(results):
     print(f"Number of charging production wells       = {geotes.charge_prod_Nwell:6.2f}")
     print(f"Number of charging injection wells        = {geotes.charge_inj_Nwell:6.2f}")
     print(f"Number of discharging production wells    = {geotes.discharge_prod_Nwell:6.2f}")
-    print(f"Number of discharging injection wells     = {geotes.discharge_inj_Nwell:6.2f}\n")
+    print(f"Number of discharging injection wells     = {geotes.discharge_inj_Nwell:6.2f}")
+    if geotes.well_pattern_enabled:
+        print(f"Production wells per pattern              = {geotes.well_pattern_prod:6.0f}")
+        print(f"Injection wells per pattern               = {geotes.well_pattern_prod * geotes.well_pattern_inj_per_prod:6.0f}")
+        print(f"Number of well patterns (shared field)    = {getattr(geotes, 'charge_patterns', 0):6.0f}\n")
+    else:
+        print("Well-pattern sizing                       = Disabled (direct sizing)\n")
 
     square_meters_per_acre = 4046.8564224
     solar_acres = csp.land_area / square_meters_per_acre

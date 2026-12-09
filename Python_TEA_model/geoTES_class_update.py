@@ -1,13 +1,23 @@
 import numpy as np
 
 class geoTES_class:
-    def __init__(self, recovery, Tinit, flowrate, Qmax, props, fluid, mode, nY):
+    def __init__(self, recovery, Tinit, flowrate, Qmax, props, fluid, mode, nY,
+                 well_pattern=None, reversible_wells=False):
 
         self.recovery = recovery
         self.Tinit = Tinit
         self.nY = nY
         self.mode = mode
-        self.Qmax = Qmax 
+        self.Qmax = Qmax
+        pattern = well_pattern or {
+            "enabled": False,
+            "production": 1,
+            "injection_per_production": 6,
+        }
+        self.well_pattern_enabled = bool(pattern.get("enabled", False))
+        self.well_pattern_prod = int(pattern["production"])
+        self.well_pattern_inj_per_prod = int(pattern["injection_per_production"])
+        self.reversible_wells = bool(reversible_wells)
 
         # flow rate parsing
         if isinstance(flowrate, dict):
@@ -153,14 +163,52 @@ class geoTES_class:
             self.discharge_injection = calc_mdot_vdot(self.discharge_injection, 'vdot')
             self.discharge_production = calc_mdot_vdot(self.discharge_production, 'vdot')
 
-        # 3. Solve required well counts (ceil returns integer)
-        # Multiplying vdot (m3/s) by 1000 converts to liters/sec (L/s)
-        self.charge_prod_Nwell = int(np.ceil(self.charge_production.vdot * 1000.0 / self.flowrate_per_well_prod))
-        # The reference model sizes every well using its production-well limit;
-        # the separate injection limit is still used by pump-cost calculations.
-        self.charge_inj_Nwell = int(np.ceil(self.charge_injection.vdot * 1000.0 / self.flowrate_per_well_inj))
-        self.discharge_prod_Nwell = int(np.ceil(self.discharge_production.vdot * 1000.0 / self.flowrate_per_well_prod))
-        self.discharge_inj_Nwell = int(np.ceil(self.discharge_injection.vdot * 1000.0 / self.flowrate_per_well_inj))
+        # 3. Solve required well counts. Pattern mode is opt-in.
+        charge_prod_wells = int(np.ceil(self.charge_production.vdot * 1000.0 / self.flowrate_per_well_prod))
+        charge_inj_wells = int(np.ceil(self.charge_injection.vdot * 1000.0 / self.flowrate_per_well_inj))
+        discharge_prod_wells = int(np.ceil(self.discharge_production.vdot * 1000.0 / self.flowrate_per_well_prod))
+        discharge_inj_wells = int(np.ceil(self.discharge_injection.vdot * 1000.0 / self.flowrate_per_well_inj))
+
+        if not self.well_pattern_enabled:
+            self.charge_patterns = 0
+            self.discharge_patterns = 0
+            self.charge_prod_Nwell = charge_prod_wells
+            self.charge_inj_Nwell = charge_inj_wells
+            self.discharge_prod_Nwell = discharge_prod_wells
+            self.discharge_inj_Nwell = discharge_inj_wells
+            return
+
+        if self.well_pattern_prod not in (1, 2):
+            raise ValueError("gtes_well_pattern['production'] must be 1 or 2")
+        if self.well_pattern_inj_per_prod != 6:
+            raise ValueError("gtes_well_pattern['injection_per_production'] must be 6")
+
+        pattern_inj = self.well_pattern_prod * self.well_pattern_inj_per_prod
+
+        charge_patterns = max(
+            int(np.ceil(charge_prod_wells / self.well_pattern_prod)),
+            int(np.ceil(charge_inj_wells / pattern_inj)),
+        )
+        discharge_patterns = max(
+            int(np.ceil(discharge_prod_wells / self.well_pattern_prod)),
+            int(np.ceil(discharge_inj_wells / pattern_inj)),
+        )
+
+        if self.reversible_wells:
+            pattern_count = max(charge_patterns, discharge_patterns)
+            self.charge_patterns = pattern_count
+            self.discharge_patterns = pattern_count
+            self.charge_prod_Nwell = pattern_count * self.well_pattern_prod
+            self.charge_inj_Nwell = pattern_count * pattern_inj
+            self.discharge_prod_Nwell = pattern_count * pattern_inj
+            self.discharge_inj_Nwell = pattern_count * self.well_pattern_prod
+        else:
+            self.charge_patterns = charge_patterns
+            self.discharge_patterns = discharge_patterns
+            self.charge_prod_Nwell = charge_patterns * self.well_pattern_prod
+            self.charge_inj_Nwell = charge_patterns * pattern_inj
+            self.discharge_prod_Nwell = discharge_patterns * self.well_pattern_prod
+            self.discharge_inj_Nwell = discharge_patterns * pattern_inj
 
     def geoTES_annual_energy(self):
         """Calculates total annual thermal input/output energy and thermal round-trip efficiency."""
