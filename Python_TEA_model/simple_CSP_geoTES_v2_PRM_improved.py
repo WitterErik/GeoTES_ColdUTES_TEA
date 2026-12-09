@@ -191,14 +191,10 @@ def main() -> None:
     GeoTES.cldWell = Pipes(**UTES_pipe)
     
     GeoTES.hotWell.fluids.name = 'water'
-    GeoTES.hotWell.fluids.T = GeoTES.Thot
-    GeoTES.hotWell.fluids.q = 0.0
-    GeoTES.hotWell.fluids.get_props(i=-1, T = GeoTES.hotWell.fluids.T, q = GeoTES.hotWell.fluids.q)
+    GeoTES.hotWell.fluids.get_props(i=-1, T = GeoTES.Thot, q = 0)
     
     GeoTES.cldWell.fluids.name = 'water'
-    GeoTES.cldWell.fluids.T = GeoTES.Tcld
-    GeoTES.cldWell.fluids.P = GeoTES.hotWell.fluids.P
-    GeoTES.cldWell.fluids.get_props(i=-1, T = GeoTES.hotWell.fluids.T, q = GeoTES.hotWell.fluids.q)
+    GeoTES.cldWell.fluids.get_props(i=-1, T = GeoTES.Tcld, P = GeoTES.hotWell.fluids.P0)
     
     
     # then calculate UTES.hotWell like below
