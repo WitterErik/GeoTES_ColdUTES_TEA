@@ -283,7 +283,8 @@ def main() -> None:
     hour = 2
     houry = 2
     for i in range(1, n_hours):
-        gTES.energy[i] = gTES.energy[i - 1]
+        #gTES.energy[i] = gTES.energy[i - 1]
+        GeoTES.E[i] = GeoTES.E[i - 1]
 
         if phase1[0] <= houry < phase1[1]:
             operate = hour in op_hour1
@@ -298,32 +299,46 @@ def main() -> None:
                 LTPC.interpolate_off_design(i)
 
                 dP = CSP.power[i] - LTPC.Qin0
-                if dP < gTES.Qmax:
-                    gTES.power[i] = dP
+                #if dP < gTES.Qmax:
+                if dP < GeoTES.max_charge_rate:    
+                    #gTES.power[i] = dP
+                    GeoTES.Q[i] = dP
                 else:
-                    gTES.power[i] = gTES.Qmax
-                    CSP.dumped[i] = dP - gTES.Qmax
-                gTES.energy[i] = gTES.energy[i - 1] + gTES.power[i] * dT * gTES.recovery
+                    #gTES.power[i] = gTES.Qmax
+                    GeoTES.Q[i] = GeoTES.max_charge_rate
+                    #CSP.dumped[i] = dP - gTES.Qmax
+                    CSP.dumped[i] = dP - GeoTES.max_charge_rate
+                #gTES.energy[i] = gTES.energy[i - 1] + gTES.power[i] * dT * gTES.recovery
+                GeoTES.E[i] = GeoTES.E[i - 1] + GeoTES.Q[i] * dT * GeoTES.recovery
             else:
                 dP = LTPC.Qin0 - CSP.power[i]
-                if dP * dT < gTES.energy[i - 1]:
-                    gTES.power[i] = -dP
-                    gTES.energy[i] = gTES.energy[i - 1] + gTES.power[i]
+                #if dP * dT < gTES.energy[i - 1]:
+                if dP * dT < GeoTES.E[i - 1]:
+                    GeoTES.Q[i] = -dP
+                    GeoTES.E[i] = GeoTES.E[i - 1] + GeoTES.Q[i]
                     LTPC.Qin[i] = LTPC.Qin0
                     LTPC.interpolate_off_design(i)
                 else:
-                    gTES.power[i] = -gTES.energy[i - 1] / dT
-                    gTES.energy[i] = gTES.energy[i - 1] + gTES.power[i]
-                    LTPC.Qin[i] = CSP.power[i] - gTES.power[i]
+                    #gTES.power[i] = -gTES.energy[i - 1] / dT
+                    #gTES.energy[i] = gTES.energy[i - 1] + gTES.power[i]
+                    #LTPC.Qin[i] = CSP.power[i] - gTES.power[i]
+                    GeoTES.Q[i] = -GeoTES.E[i - 1] / dT
+                    GeoTES.E[i] = GeoTES.E[i - 1] + GeoTES.Q[i]
+                    LTPC.Qin[i] = CSP.power[i] - GeoTES.Q[i]
                     LTPC.interpolate_off_design(i)
         else:
             dP = CSP.power[i]
-            if dP < gTES.Qmax:
-                gTES.power[i] = dP
+            #if dP < gTES.Qmax:
+            if dP < GeoTES.max_charge_rate:
+                #gTES.power[i] = dP
+                GeoTES.Q[i] = dP
             else:
-                gTES.power[i] = gTES.Qmax
-                CSP.dumped[i] = dP - gTES.Qmax
-            gTES.energy[i] = gTES.energy[i - 1] + gTES.power[i] * dT * gTES.recovery
+                #gTES.power[i] = gTES.Qmax
+                GeoTES.Q[i] = GeoTES.max_charge_rate
+                #CSP.dumped[i] = dP - gTES.Qmax
+                CSP.dumped[i] = dP - GeoTES.max_charge_rate
+            #gTES.energy[i] = gTES.energy[i - 1] + gTES.power[i] * dT * gTES.recovery
+            GeoTES.E[i] = GeoTES.E[i - 1] + GeoTES.Q[i] * dT * GeoTES.recovery
 
         hour += 1
         houry += 1
