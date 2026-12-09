@@ -120,6 +120,7 @@ def main() -> None:
     LTPC = thermo_cycle_class(LTPC_type, LTPC_design, str(LTPC_foff), LTPC_cost, nY)
 
     reversible_wells = False
+    
     gTES_recovery = 0.95
     gTES_Tinit = 50.0
     gTES_flowrate = {"P": 40.0, "I": 80.0}
@@ -148,22 +149,63 @@ def main() -> None:
     gTES.flowrate_per_well_inj = gTES_flowrate["I"]
     gTES.depth = gTES_props["depth"]
     gTES.thickness = gTES_props["thickness"]
-
-    finance = {
-        "lifetime": 50,
-        "elec_price": 0.05,
-        "inflation": 0.025,
-        "irr": 0.10,
-        "debt_frac": 0.60,
-        "debt_IR": 0.08,
-        "tax_rate": 0.28,
-        "deprec": [0.20, 0.32, 0.20, 0.14, 0.14],
-        "annual_cost": [1.0, 0.0, 0.0],
-        "construc_IR": 0.0,
-        "OnM": 0.015,
-        "ITC": 0.4,
+    
+    # This is code from Cold-UTES that will be used to replace the pump calculations
+    # Cold UTES
+    GeoTES_definitions = {
+        "type" : "RTES",
+        "recovery":0.9,
+        "depth": 500,                   # m
+        "width": 500,                   # m
+        "length": 160,                  # m
+        "thickness": 150,               # m
+        "permeability": 5e-11,        # m² 6.5e-13 from Oh 2025. Values in the range 1e-11 to 7e-13 are shown in Pepin 2025. 5e-14 used in Birdsell 2025.
+        "porosity":0.32,
+        "rho_s":2350,            # Rock density, kg/m3
+        "cs":930,       # Rock heat capacity, J/kg.K
+        "flowrate_per_well_hot": 80,
+        "flowrate_per_well_cld": 40,
+        "well_spacing": 60,             # m
+        "cost_per_m": 500,
+        'Thot':LTPC.Tmax,
+        'Tcld':50,
+        'max_charge_rate':920.63,
+        'fluid':'water',
+        'mode':'continuous',
+        'nY':nY,
     }
-    econ = economics_class(finance)
+    
+    # Create UTES class
+    GeoTES = UTES(**GeoTES_definitions)
+    
+    
+    UTES_pipe = {
+        "length": 2000,
+        "diameter": 0.4, # Birdsell mentions a diameter of 0.41m. Pepin uses diameters of 0.2m
+        "roughness": 1.5e-6,
+        "cost_per_m": 250,  # USD per meter for UTES reservoir piping
+        "dp_max":0.5e5 # Max allowable pressure drop of all pipes, Pa
+    }
+    from components.piping_class import Pipes
+    GeoTES.hotWell = Pipes(**UTES_pipe)
+    GeoTES.cldWell = Pipes(**UTES_pipe)
+    
+    GeoTES.hotWell.fluids.name = 'water'
+    GeoTES.hotWell.fluids.T = GeoTES.Thot
+    GeoTES.hotWell.fluids.q = 0.0
+    GeoTES.hotWell.fluids.get_props(i=-1, T = GeoTES.hotWell.fluids.T, q = GeoTES.hotWell.fluids.q)
+    
+    GeoTES.cldWell.fluids.name = 'water'
+    GeoTES.cldWell.fluids.T = GeoTES.Tcld
+    GeoTES.cldWell.fluids.P = GeoTES.hotWell.fluids.P
+    GeoTES.cldWell.fluids.get_props(i=-1, T = GeoTES.hotWell.fluids.T, q = GeoTES.hotWell.fluids.q)
+    
+    
+    # then calculate UTES.hotWell like below
+    #print("this is a test")
+    # Calculate pressure drop in wells
+    
+    
 
     gTES.charge_production.T = gTES.Tinit
     gTES.charge_production.p = 40.0
@@ -181,6 +223,47 @@ def main() -> None:
     gTES.discharge_injection.T = gTES.Tinit
     gTES.discharge_injection.p = 40.0
     gTES.discharge_injection.calc_fluid_props("pT")
+    
+    '''
+    UTES.Nwell = np.ceil(UTES.disHX.cld.mdot0 / UTES.flow_rate)
+    
+    UTES.hotWell.fluids.mdot0 = UTES.flow_rate
+    UTES.cldWell.fluids.mdot0 = UTES.flow_rate
+    
+    # calculate the pressure drop 
+    UTES.hotWell.calculate_pressure_drop(UTES.hotWell.fluids.mdot0,UTES.hotWell.fluids.rho0,UTES.hotWell.fluids.mu0)
+    UTES.cldWell.calculate_pressure_drop(UTES.cldWell.fluids.mdot0,UTES.cldWell.fluids.rho0,UTES.cldWell.fluids.mu0)
+    UTES.reservoir_dp0 = UTES.res_dp(UTES.flow_rate , UTES.chgHX.cld.rho0)
+    UTES.subsurfacePump.dp0 = (UTES.hotWell.dp + UTES.cldWell.dp + UTES.reservoir_dp0 + UTES.disHX.dpC0)
+    
+    # calculate the pumping power & pump cost
+    UTES.subsurfacePump.fluids.mdot0 = UTES.flow_rate
+    UTES.subsurfacePump.W0 = UTES.subsurfacePump.calculate_pumping_power(UTES.flow_rate,UTES.hotWell.fluids.rho0, UTES.subsurfacePump.dp0)
+    UTES.subsurfacePump.W0 = UTES.subsurfacePump.W0 * UTES.Nwell
+    UTES.subsurfacePump.calculate_pump_cost()
+    UTES.total_pump_cost = UTES.subsurfacePump.totalCost
+    
+    # calculate well cost and total cost
+    UTES.calc_well_capex()
+    UTES.total_UTES_cost = UTES.total_well_cost + UTES.total_pump_cost
+    '''
+    
+    
+    finance = {
+        "lifetime": 50,
+        "elec_price": 0.05,
+        "inflation": 0.025,
+        "irr": 0.10,
+        "debt_frac": 0.60,
+        "debt_IR": 0.08,
+        "tax_rate": 0.28,
+        "deprec": [0.20, 0.32, 0.20, 0.14, 0.14],
+        "annual_cost": [1.0, 0.0, 0.0],
+        "construc_IR": 0.0,
+        "OnM": 0.015,
+        "ITC": 0.4,
+    }
+    econ = economics_class(finance)
 
     out = call_SAM(CSP, LTPC)
     CSP.mirror_aperture = out.mirror_area
