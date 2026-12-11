@@ -121,35 +121,6 @@ def main() -> None:
 
     reversible_wells = False
     
-    gTES_recovery = 0.95
-    gTES_Tinit = 50.0
-    gTES_flowrate = {"P": 40.0, "I": 80.0}
-    gTES_Qmax = 920.63
-    gTES_props = {
-        "rho": 2000.0,
-        "cp": 800.0,
-        "void": 0.32,
-        "depth": 500.0,
-        "thickness": 100.0,
-    }
-    gTES_fluid = "water"
-    gTES_mode = "continuous"
-
-    gTES = geoTES_class(
-        gTES_recovery,
-        gTES_Tinit,
-        gTES_flowrate["P"],
-        gTES_Qmax,
-        gTES_props,
-        gTES_fluid,
-        nY,
-    )
-    gTES.mode = gTES_mode
-    gTES.flowrate_per_well_prod = gTES_flowrate["P"]
-    gTES.flowrate_per_well_inj = gTES_flowrate["I"]
-    gTES.depth = gTES_props["depth"]
-    gTES.thickness = gTES_props["thickness"]
-    
     # This is code from Cold-UTES that will be used to replace the pump calculations
     # Cold UTES
     GeoTES_definitions = {
@@ -203,33 +174,6 @@ def main() -> None:
     GeoTES.cldWell.fluids.name = 'water'
     GeoTES.cldWell.fluids.get_props(i=-1, T = GeoTES.Tcld, P = GeoTES.hotWell.fluids.P0)
     
-    
-    # then calculate UTES.hotWell like below
-    #print("this is a test")
-    # Calculate pressure drop in wells
-    
-    
-
-    gTES.charge_production.T = gTES.Tinit
-    gTES.charge_production.p = 40.0
-    gTES.charge_production.calc_fluid_props("pT")
-
-    gTES.charge_injection.T = LTPC.Tmax
-    gTES.charge_injection.q = 0.0
-    gTES.charge_injection.p = 40.0
-    gTES.charge_injection.calc_fluid_props("pT")
-
-    gTES.discharge_production.T = LTPC.Tmax
-    gTES.discharge_production.q = 0.0
-    gTES.discharge_production.calc_fluid_props("qT")
-
-    gTES.discharge_injection.T = gTES.Tinit
-    gTES.discharge_injection.p = 40.0
-    gTES.discharge_injection.calc_fluid_props("pT")
-    
-    
-    
-    
     finance = {
         "lifetime": 50,
         "elec_price": 0.05,
@@ -268,7 +212,6 @@ def main() -> None:
     hour = 2
     houry = 2
     for i in range(1, n_hours):
-        #gTES.energy[i] = gTES.energy[i - 1]
         GeoTES.E[i] = GeoTES.E[i - 1]
 
         if phase1[0] <= houry < phase1[1]:
@@ -284,45 +227,31 @@ def main() -> None:
                 LTPC.interpolate_off_design(i)
 
                 dP = CSP.power[i] - LTPC.Qin0
-                #if dP < gTES.Qmax:
                 if dP < GeoTES.max_charge_rate:    
-                    #gTES.power[i] = dP
                     GeoTES.Q[i] = dP
                 else:
-                    #gTES.power[i] = gTES.Qmax
                     GeoTES.Q[i] = GeoTES.max_charge_rate
-                    #CSP.dumped[i] = dP - gTES.Qmax
                     CSP.dumped[i] = dP - GeoTES.max_charge_rate
-                #gTES.energy[i] = gTES.energy[i - 1] + gTES.power[i] * dT * gTES.recovery
                 GeoTES.E[i] = GeoTES.E[i - 1] + GeoTES.Q[i] * dT * GeoTES.recovery
             else:
                 dP = LTPC.Qin0 - CSP.power[i]
-                #if dP * dT < gTES.energy[i - 1]:
                 if dP * dT < GeoTES.E[i - 1]:
                     GeoTES.Q[i] = -dP
                     GeoTES.E[i] = GeoTES.E[i - 1] + GeoTES.Q[i]
                     LTPC.Qin[i] = LTPC.Qin0
                     LTPC.interpolate_off_design(i)
                 else:
-                    #gTES.power[i] = -gTES.energy[i - 1] / dT
-                    #gTES.energy[i] = gTES.energy[i - 1] + gTES.power[i]
-                    #LTPC.Qin[i] = CSP.power[i] - gTES.power[i]
                     GeoTES.Q[i] = -GeoTES.E[i - 1] / dT
                     GeoTES.E[i] = GeoTES.E[i - 1] + GeoTES.Q[i]
                     LTPC.Qin[i] = CSP.power[i] - GeoTES.Q[i]
                     LTPC.interpolate_off_design(i)
         else:
             dP = CSP.power[i]
-            #if dP < gTES.Qmax:
             if dP < GeoTES.max_charge_rate:
-                #gTES.power[i] = dP
                 GeoTES.Q[i] = dP
             else:
-                #gTES.power[i] = gTES.Qmax
                 GeoTES.Q[i] = GeoTES.max_charge_rate
-                #CSP.dumped[i] = dP - gTES.Qmax
                 CSP.dumped[i] = dP - GeoTES.max_charge_rate
-            #gTES.energy[i] = gTES.energy[i - 1] + gTES.power[i] * dT * gTES.recovery
             GeoTES.E[i] = GeoTES.E[i - 1] + GeoTES.Q[i] * dT * GeoTES.recovery
 
         hour += 1
@@ -337,13 +266,9 @@ def main() -> None:
     GeoTES.calc_Nwell()
     GeoTES.calc_annual_energy()
     
-    #gTES.geoTES_size()
-    #gTES.geoTES_well_flows()
-
     CSP.CSP_annual_energy()
     LTPC.PC_annual_energy()
-    #gTES.geoTES_annual_energy()
-
+    
     CSP.calc_CSP_cost(LTPC)
     LTPC.calc_PC_cost()
 
@@ -443,225 +368,7 @@ def main() -> None:
     UTES.calc_well_capex()
     UTES.total_UTES_cost = UTES.total_well_cost + UTES.total_pump_cost
     
-    
-    #### OLD CODE BELOW #####
-
-    if gTES.mode == "separate":
-        Charge_Drilling_Cost_prod = DrillingCostUpdated(
-            gTES.charge_prod_Nwell,
-            0,
-            gTES.depth,
-            gTES.thickness,
-            "Small",
-            1,
-            1.5,
-            "Deviated",
-            "Liner",
-        )
-        Charge_Well_Cost_prod = Charge_Drilling_Cost_prod.WellCost()
-        Total_Charge_Drilling_Cost_prod = Charge_Drilling_Cost_prod.TotalDC(Charge_Well_Cost_prod)
-
-        Charge_Drilling_Cost_inj = DrillingCostUpdated(
-            0,
-            gTES.charge_inj_Nwell,
-            gTES.depth,
-            gTES.thickness,
-            "Small",
-            1,
-            1.5,
-            "Deviated",
-            "Openhole",
-        )
-        Charge_Well_Cost_inj = Charge_Drilling_Cost_inj.WellCost()
-        Total_Charge_Drilling_Cost_inj = Charge_Drilling_Cost_inj.TotalDC(Charge_Well_Cost_inj)
-
-        ResTemp = gTES.Tinit
-        Pflowrate = gTES.flowrate_per_well_prod * gTES.charge_production.rho / 1000.0
-        Charge_ProdPumping_Estimation = ProductionPumpingCost(
-            ResTemp,
-            Pflowrate,
-            gTES.charge_prod_Nwell,
-            6370,
-            gTES.depth,
-            gTES.thickness,
-            "Small",
-            "Lineshaft",
-            "Liner",
-            1.553,
-        )
-        Step1 = Charge_ProdPumping_Estimation.head_prod_top()
-        Step2 = Charge_ProdPumping_Estimation.head_suction(Step1)
-        Step3 = Charge_ProdPumping_Estimation.suction_depth(Step2)
-        Step4 = Charge_ProdPumping_Estimation.casing_friction(Step3, Step1)
-        Step5 = Charge_ProdPumping_Estimation.pump_power(Step3, Step4)
-        Step6 = Charge_ProdPumping_Estimation.pump_cost(Step5, Step3)
-        Charge_ProdPumping_Cost_Duty = Charge_ProdPumping_Estimation.total_pump_duty_cost(Step5, Step6)
-
-        InjTemp = LTPC.Tmax
-        Iflowrate = gTES.flowrate_per_well_inj * gTES.charge_injection.rho / 1000.0
-        PressureThermalSource = gTES.charge_injection.p * 14.5038
-        Charge_InjPumping_Estimation = InjectionPumpingCost(
-            ResTemp,
-            InjTemp,
-            Iflowrate,
-            Pflowrate,
-            PressureThermalSource,
-            gTES.charge_inj_Nwell,
-            7645,
-            gTES.depth,
-            gTES.thickness,
-            "Small",
-            "Openhole",
-            1.533,
-            "Charge",
-        )
-        Step7 = Charge_InjPumping_Estimation.head_suction()
-        Step8 = Charge_InjPumping_Estimation.head_injection(Step7)
-        Step9 = Charge_InjPumping_Estimation.pump_power(Step8)
-        Step10 = Charge_InjPumping_Estimation.pump_cost(Step9)
-        Charge_InjPumping_Cost_Duty = Charge_InjPumping_Estimation.total_pump_duty_cost(Step9, Step10)
-
-        LengthofFlowline = 300.0
-        PipingUnitCost = 256.98
-        TotalNumberofWells = gTES.charge_prod_Nwell + gTES.charge_inj_Nwell
-        Charge_FlowLineCost = LengthofFlowline * 3.28084 * PipingUnitCost * TotalNumberofWells
-
-        Charge_WellFieldMaintenance = 0.015 * (
-            Total_Charge_Drilling_Cost_prod
-            + Total_Charge_Drilling_Cost_inj
-            + Charge_FlowLineCost
-        )
-        Charge_PumpMaintenance = Charge_ProdPumping_Estimation.pump_maintenance_cost(Step3, Step6)
-
-        OilSaturation = 0.0
-        NumberProductionWells = gTES.charge_prod_Nwell
-        ProductionRateperWell = Pflowrate
-        MakeupWaterUnitCost = 0.65
-        SubsurfaceWaterLoss = OilSaturation + 0.001
-        Charge_MakeupWaterSubsurface = (
-            MakeupWaterUnitCost
-            * NumberProductionWells
-            * (ProductionRateperWell * 18.0917 * 34.2857 * 365.0)
-            * SubsurfaceWaterLoss
-        )
-    else:
-        Total_Charge_Drilling_Cost_prod = 0.0
-        Total_Charge_Drilling_Cost_inj = 0.0
-        Charge_ProdPumping_Cost_Duty = np.array([0.0, 0.0])
-        Charge_InjPumping_Cost_Duty = np.array([0.0, 0.0])
-        Charge_FlowLineCost = 0.0
-        Charge_WellFieldMaintenance = 0.0
-        Charge_PumpMaintenance = 0.0
-        Charge_MakeupWaterSubsurface = 0.0
-
-    Discharge_Drilling_Cost_prod = DrillingCostUpdated(
-        gTES.discharge_prod_Nwell,
-        0,
-        gTES.depth,
-        gTES.thickness,
-        "Small",
-        1,
-        1.5,
-        "Deviated",
-        "Liner",
-    )
-    Discharge_Well_Cost_prod = Discharge_Drilling_Cost_prod.WellCost()
-    if reversible_wells:
-        Total_Discharge_Drilling_Cost_prod = 0.0
-    else:
-        Total_Discharge_Drilling_Cost_prod = Discharge_Drilling_Cost_prod.TotalDC(Discharge_Well_Cost_prod)
-
-    Discharge_Drilling_Cost_inj = DrillingCostUpdated(
-        0,
-        gTES.discharge_inj_Nwell,
-        gTES.depth,
-        gTES.thickness,
-        "Small",
-        1,
-        1.5,
-        "Deviated",
-        "Openhole",
-    )
-    Discharge_Well_Cost_inj = Discharge_Drilling_Cost_inj.WellCost()
-    if reversible_wells:
-        Total_Discharge_Drilling_Cost_inj = 0.0
-    else:
-        Total_Discharge_Drilling_Cost_inj = Discharge_Drilling_Cost_inj.TotalDC(Discharge_Well_Cost_inj)
-
-    ResTemp = gTES.Tinit
-    Pflowrate = gTES.flowrate_per_well_prod * gTES.discharge_production.rho / 1000.0
-    Discharge_ProdPumping_Estimation = ProductionPumpingCost(
-        ResTemp,
-        Pflowrate,
-        gTES.discharge_prod_Nwell,
-        6370,
-        gTES.depth,
-        gTES.thickness,
-        "Small",
-        "Lineshaft",
-        "Liner",
-        1.553,
-    )
-    Step1 = Discharge_ProdPumping_Estimation.head_prod_top()
-    Step2 = Discharge_ProdPumping_Estimation.head_suction(Step1)
-    Step3 = Discharge_ProdPumping_Estimation.suction_depth(Step2)
-    Step4 = Discharge_ProdPumping_Estimation.casing_friction(Step3, Step1)
-    Step5 = Discharge_ProdPumping_Estimation.pump_power(Step3, Step4)
-    Step6 = Discharge_ProdPumping_Estimation.pump_cost(Step5, Step3)
-    Discharge_ProdPumping_Cost_Duty = Discharge_ProdPumping_Estimation.total_pump_duty_cost(Step5, Step6)
-
-    InjTemp = gTES.Tinit
-    Iflowrate = gTES.flowrate_per_well_inj * gTES.discharge_injection.rho / 1000.0
-    PressureThermalSource = gTES.discharge_injection.p * 14.5038
-    Discharge_InjPumping_Estimation = InjectionPumpingCost(
-        ResTemp,
-        InjTemp,
-        Iflowrate,
-        Pflowrate,
-        PressureThermalSource,
-        gTES.discharge_inj_Nwell,
-        7645,
-        gTES.depth,
-        gTES.thickness,
-        "Small",
-        "Openhole",
-        1.533,
-        "Discharge",
-    )
-    Step7 = Discharge_InjPumping_Estimation.head_suction()
-    Step8 = Discharge_InjPumping_Estimation.head_injection(Step7)
-    Step9 = Discharge_InjPumping_Estimation.pump_power(Step8)
-    Step10 = Discharge_InjPumping_Estimation.pump_cost(Step9)
-    Discharge_InjPumping_Cost_Duty = Discharge_InjPumping_Estimation.total_pump_duty_cost(Step9, Step10)
-    if reversible_wells:
-        Discharge_InjPumping_Cost_Duty = np.array([0.0, 0.0])
-
-    LengthofFlowline = 300.0
-    PipingUnitCost = 256.98
-    TotalNumberofWells = gTES.discharge_prod_Nwell + gTES.discharge_inj_Nwell
-    Discharge_FlowLineCost = LengthofFlowline * 3.28084 * PipingUnitCost * TotalNumberofWells
-    if reversible_wells:
-        Discharge_FlowLineCost = 0.0
-
-    Discharge_WellFieldMaintenance = 0.015 * (
-        Total_Discharge_Drilling_Cost_prod
-        + Total_Discharge_Drilling_Cost_inj
-        + Discharge_FlowLineCost
-    )
-    Discharge_PumpMaintenance = Discharge_ProdPumping_Estimation.pump_maintenance_cost(Step3, Step6)
-
-    OilSaturation = 0.0
-    NumberProductionWells = gTES.discharge_prod_Nwell
-    ProductionRateperWell = Pflowrate
-    MakeupWaterUnitCost = 0.65
-    SubsurfaceWaterLoss = OilSaturation + 0.001
-    Discharge_MakeupWaterSubsurface = (
-        MakeupWaterUnitCost
-        * NumberProductionWells
-        * (ProductionRateperWell * 18.0917 * 34.2857 * 365.0)
-        * SubsurfaceWaterLoss
-    )
-
+    '''
     SubsurfaceCapitalCost = (
         Total_Exploration_Cost
         + FieldDevPlantPermitting
@@ -968,7 +675,7 @@ def main() -> None:
     print(f"cap_payment_5 = {cap_payment_5: .6f}")
     print(f"cv_10 = {cv_10: .6f}")
     print(f"cap_payment_10 = {cap_payment_10: .6f}")
-
+    '''
 
 if __name__ == "__main__":
     main()
