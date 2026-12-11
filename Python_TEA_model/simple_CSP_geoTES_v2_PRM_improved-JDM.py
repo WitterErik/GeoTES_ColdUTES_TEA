@@ -363,12 +363,39 @@ def main() -> None:
     GeoTES.subsurfacePump.W0 = GeoTES.subsurfacePump.W0 * GeoTES.Nwell_hot
     GeoTES.subsurfacePump.calculate_pump_cost()
     GeoTES.total_pump_cost = GeoTES.subsurfacePump.totalCost
+        
+    # Calculate well fluid properties at every hour of the year
+    allhours = np.ones(8760,dtype=bool)
+    GeoTES.hotWell.fluids.get_props(i=allhours, T = np.full(8760,GeoTES.Thot), q = np.full(8760,0))
+    GeoTES.cldWell.fluids.get_props(i=allhours, T = np.full(8760,GeoTES.Tcld), P = np.full(8760,GeoTES.hotWell.fluids.P0))
     
-    # calculate well cost and total cost
-    UTES.calc_well_capex()
-    UTES.total_UTES_cost = UTES.total_well_cost + UTES.total_pump_cost
+    
+    # Calculate the pump power for every hour of the year
+    GeoTES.hotWell.calculate_pressure_drop(GeoTES.hotWell.fluids.mdot,
+                                                      GeoTES.hotWell.fluids.rho,
+                                                      GeoTES.hotWell.fluids.mu)
+    
+    GeoTES.cldWell.calculate_pressure_drop(GeoTES.cldWell.fluids.mdot ,
+                                           GeoTES.cldWell.fluids.rho ,
+                                           GeoTES.cldWell.fluids.mu)
+    
+    rho_ave = 0.5 * (GeoTES.hotWell.fluids.rho + GeoTES.cldWell.fluids.rho)
+    GeoTES.reservoir_dp = GeoTES.res_dp( GeoTES.hotWell.fluids.mdot , rho_ave)
+    GeoTES.subsurfacePump.dp = (GeoTES.hotWell.dp + GeoTES.cldWell.dp + GeoTES.reservoir_dp)
+    
+    GeoTES.subsurfacePump.fluids.mdot = GeoTES.hotWell.fluids.mdot # Mass flow rates for each hour
+    GeoTES.subsurfacePump.W = GeoTES.subsurfacePump.calculate_pumping_power(GeoTES.subsurfacePump.fluids.mdot , 
+                                                                             GeoTES.hotWell.fluids.rho, 
+                                                                             GeoTES.subsurfacePump.dp)
+    GeoTES.subsurfacePump.W = GeoTES.subsurfacePump.W * GeoTES.Nwell_hot
+    
+    
     
     '''
+    
+    # calculate well cost and total cost
+    GeoTES.total_UTES_cost = GeoTES.total_well_cost + GeoTES.total_pump_cost
+    
     SubsurfaceCapitalCost = (
         Total_Exploration_Cost
         + FieldDevPlantPermitting
