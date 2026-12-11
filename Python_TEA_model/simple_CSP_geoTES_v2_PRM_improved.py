@@ -347,6 +347,10 @@ def main() -> None:
         if houry == 8761:
             houry = 1
 
+    GeoTES.calc_size()
+    GeoTES.calc_well_flows()
+    GeoTES.calc_Nwell()
+    
     gTES.geoTES_size()
     gTES.geoTES_well_flows()
 
