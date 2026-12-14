@@ -343,20 +343,20 @@ def main() -> None:
     
     
     # Calculate design point pressure loss and pump power    
-    GeoTES.hotWell.calculate_pressure_drop(np.float64(GeoTES.hotWell.fluids.mdot0),
+    GeoTES.hotWell.calculate_pressure_drop(np.float64(GeoTES.flowrate_per_well_hot),
                                                       np.float64(GeoTES.hotWell.fluids.rho0),
                                                       np.float64(GeoTES.hotWell.fluids.mu0))
     
-    GeoTES.cldWell.calculate_pressure_drop(np.float64(GeoTES.cldWell.fluids.mdot0) ,
+    GeoTES.cldWell.calculate_pressure_drop(np.float64(GeoTES.flowrate_per_well_cld) ,
                                            np.float64(GeoTES.cldWell.fluids.rho0) ,
                                            np.float64(GeoTES.cldWell.fluids.mu0))
     
     rho_ave = np.float64(0.5 * (GeoTES.hotWell.fluids.rho0 + GeoTES.cldWell.fluids.rho0))
-    GeoTES.reservoir_dp0 = GeoTES.res_dp( np.float64(GeoTES.hotWell.fluids.mdot0) , np.float64(rho_ave))
+    GeoTES.reservoir_dp0 = GeoTES.res_dp( np.float64(GeoTES.flowrate_per_well_hot) , np.float64(rho_ave))
     GeoTES.subsurfacePump.dp0 = (GeoTES.hotWell.dp + GeoTES.cldWell.dp + GeoTES.reservoir_dp0)
     
     # calculate the pumping power & pump cost
-    GeoTES.subsurfacePump.fluids.mdot0 = GeoTES.hotWell.fluids.mdot0
+    GeoTES.subsurfacePump.fluids.mdot0 = GeoTES.flowrate_per_well_hot
     GeoTES.subsurfacePump.W0 = GeoTES.subsurfacePump.calculate_pumping_power(np.float64(GeoTES.subsurfacePump.fluids.mdot0) , 
                                                                              np.float64(GeoTES.hotWell.fluids.rho0), 
                                                                              GeoTES.subsurfacePump.dp0)
@@ -371,45 +371,36 @@ def main() -> None:
     
     
     # Calculate the pump power for every hour of the year
-    GeoTES.hotWell.calculate_pressure_drop(GeoTES.hotWell.fluids.mdot,
+    GeoTES.hotWell.calculate_pressure_drop(GeoTES.hotWell.fluids.mdot/GeoTES.Nwell_hot,
                                                       GeoTES.hotWell.fluids.rho,
                                                       GeoTES.hotWell.fluids.mu)
     
-    GeoTES.cldWell.calculate_pressure_drop(GeoTES.cldWell.fluids.mdot ,
+    GeoTES.cldWell.calculate_pressure_drop(GeoTES.cldWell.fluids.mdot/GeoTES.Nwell_cld ,
                                            GeoTES.cldWell.fluids.rho ,
                                            GeoTES.cldWell.fluids.mu)
     
     rho_ave = 0.5 * (GeoTES.hotWell.fluids.rho + GeoTES.cldWell.fluids.rho)
-    GeoTES.reservoir_dp = GeoTES.res_dp( GeoTES.hotWell.fluids.mdot , rho_ave)
+    GeoTES.reservoir_dp = GeoTES.res_dp( GeoTES.hotWell.fluids.mdot/GeoTES.Nwell_hot , rho_ave)
     GeoTES.subsurfacePump.dp = (GeoTES.hotWell.dp + GeoTES.cldWell.dp + GeoTES.reservoir_dp)
     
-    GeoTES.subsurfacePump.fluids.mdot = GeoTES.hotWell.fluids.mdot # Mass flow rates for each hour
+    GeoTES.subsurfacePump.fluids.mdot = GeoTES.hotWell.fluids.mdot/GeoTES.Nwell_hot # Mass flow rates for each hour
     GeoTES.subsurfacePump.W = GeoTES.subsurfacePump.calculate_pumping_power(GeoTES.subsurfacePump.fluids.mdot , 
                                                                              GeoTES.hotWell.fluids.rho, 
                                                                              GeoTES.subsurfacePump.dp)
     GeoTES.subsurfacePump.W = GeoTES.subsurfacePump.W * GeoTES.Nwell_hot
     
-    
-    
-    '''
-    
-    # calculate well cost and total cost
-    GeoTES.total_UTES_cost = GeoTES.total_well_cost + GeoTES.total_pump_cost
+    GeoTES.total_well_cost = GeoTES.hotWell.drilling_cost + GeoTES.cldWell.drilling_cost
     
     SubsurfaceCapitalCost = (
         Total_Exploration_Cost
         + FieldDevPlantPermitting
-        + Total_Charge_Drilling_Cost_prod
-        + Total_Charge_Drilling_Cost_inj
-        + Total_Discharge_Drilling_Cost_prod
-        + Total_Discharge_Drilling_Cost_inj
-        + Charge_ProdPumping_Cost_Duty[1]
-        + Charge_InjPumping_Cost_Duty[1]
-        + Discharge_ProdPumping_Cost_Duty[1]
-        + Discharge_InjPumping_Cost_Duty[1]
+        + GeoTES.hotWell.drilling_cost
+        + GeoTES.cldWell.drilling_cost
+        + GeoTES.subsurfacePump.totalCost[0]
         + Charge_FlowLineCost
-        + Discharge_FlowLineCost
     )
+    
+    Charge_PumpMaintenance = 0.05 * GeoTES.subsurfacePump.totalCost[0]
 
     PropertyTaxRate = 0.0075
     AnnualTaxandInsurance = PropertyTaxRate * SubsurfaceCapitalCost
@@ -418,9 +409,6 @@ def main() -> None:
         Charge_WellFieldMaintenance
         + Charge_PumpMaintenance
         + Charge_MakeupWaterSubsurface
-        + Discharge_WellFieldMaintenance
-        + Discharge_PumpMaintenance
-        + Discharge_MakeupWaterSubsurface
         + AnnualTaxandInsurance
     )
 
@@ -428,49 +416,42 @@ def main() -> None:
     econ.OnM_subsurface = SubsurfaceOandMCost
 
     last_year_slice = slice(*get_year_slice_indices(nY))
-    charging_hours = int(np.count_nonzero(gTES.power[last_year_slice] > 0.0))
-    discharging_hours = int(np.count_nonzero(gTES.power[last_year_slice] < 0.0))
+    charging_hours = int(np.count_nonzero(GeoTES.Q[last_year_slice] > 0.0))
+    discharging_hours = int(np.count_nonzero(GeoTES.Q[last_year_slice] < 0.0))
 
     discharge_air_fan = discharging_hours * LTPC.fan0 * LTPC.Wout0 / 1e3
+    
+    Energy_charge_prod = np.sum(GeoTES.subsurfacePump.W[GeoTES.Q[last_year_slice]>0])
+    Energy_discharge_prod = np.sum(GeoTES.subsurfacePump.W[GeoTES.Q[last_year_slice]<0])
 
-    if gTES.mode == "separate":
-        Energy_charge_prod = charging_hours * Charge_ProdPumping_Cost_Duty[0] / 1e6
-        Energy_charge_inj = charging_hours * Charge_InjPumping_Cost_Duty[0] / 1e6
-        Energy_discharge_prod = discharging_hours * Discharge_ProdPumping_Cost_Duty[0] / 1e6
-        Energy_discharge_inj = discharging_hours * Discharge_InjPumping_Cost_Duty[0] / 1e6
-    else:
-        Energy_charge_prod = charging_hours * Discharge_ProdPumping_Cost_Duty[0] / 1e6
-        Energy_charge_inj = charging_hours * Discharge_InjPumping_Cost_Duty[0] / 1e6
-        Energy_discharge_prod = discharging_hours * Discharge_ProdPumping_Cost_Duty[0] / 1e6
-        Energy_discharge_inj = discharging_hours * Discharge_InjPumping_Cost_Duty[0] / 1e6
-
-    geoTES_max_hours = gTES.energy_capacity * 1000.0 / (LTPC.Wout0 / LTPC.eff0)
+    
+    geoTES_max_hours = GeoTES.energy_capacity * 1000.0 / (LTPC.Wout0 / LTPC.eff0)
     geoTES_max_elec = (
         LTPC.Wout0
-        - Discharge_ProdPumping_Cost_Duty[0] / 1e3
-        - Discharge_InjPumping_Cost_Duty[0] / 1e3
+        - GeoTES.subsurfacePump.W0 / 1e3
         - LTPC.fan0 * LTPC.Wout0
     ) * geoTES_max_hours / 1e3
 
-    geoTES_capacity_hours = gTES.net_energy * 1000.0 / (LTPC.Wout0 / LTPC.eff0)
+    geoTES_capacity_hours = GeoTES.net_energy * 1000.0 / (LTPC.Wout0 / LTPC.eff0)
     geoTES_capacity_elec = (
         LTPC.Wout0
-        - Discharge_ProdPumping_Cost_Duty[0] / 1e3
-        - Discharge_InjPumping_Cost_Duty[0] / 1e3
+        - GeoTES.subsurfacePump.W0 / 1e3
         - LTPC.fan0 * LTPC.Wout0
     ) * geoTES_capacity_hours / 1e3
 
+    '''
     econ.surface_capital_cost = CSP.total_cost
     econ.OnM_surface = econ.OnM * econ.surface_capital_cost
-    econ.Ein = Energy_charge_prod + Energy_charge_inj + Energy_discharge_prod + Energy_discharge_inj
+    econ.Ein = Energy_charge_prod + Energy_discharge_prod 
     econ.Qout = LTPC.Qin_tot
     econ.calc_fcr()
     econ.calc_levelized_cost("H")
+    '''
 
     econ.surface_capital_cost = CSP.total_cost + LTPC.total_cost
     econ.OnM_surface = econ.OnM * econ.surface_capital_cost
-    econ.Ein = Energy_charge_prod + Energy_charge_inj
-    econ.Eout = LTPC.Wout_tot - (Energy_discharge_prod + Energy_discharge_inj) - discharge_air_fan
+    econ.Ein = Energy_charge_prod 
+    econ.Eout = LTPC.Wout_tot - Energy_discharge_prod - discharge_air_fan
     econ.calc_fcr()
     econ.calc_levelized_cost("E")
 
@@ -478,14 +459,10 @@ def main() -> None:
         [
             Total_Exploration_Cost,
             FieldDevPlantPermitting,
-            Total_Charge_Drilling_Cost_inj + Total_Charge_Drilling_Cost_prod,
-            Charge_ProdPumping_Cost_Duty[1],
-            Charge_InjPumping_Cost_Duty[1],
+            GeoTES.hotWell.drilling_cost,
+            GeoTES.cldWell.drilling_cost,
+            GeoTES.subsurfacePump.totalCost[0],
             Charge_FlowLineCost,
-            Total_Discharge_Drilling_Cost_prod + Total_Discharge_Drilling_Cost_inj,
-            Discharge_ProdPumping_Cost_Duty[1],
-            Discharge_InjPumping_Cost_Duty[1],
-            Discharge_FlowLineCost,
             CSP.total_cost,
             LTPC.total_cost,
         ],
@@ -495,16 +472,15 @@ def main() -> None:
     LCOE_mat = np.concatenate((Ccap * econ.FCR * 1e6, [econ.OnM_subsurface, econ.OnM_surface])) / econ.Eout / 1e6
     geoTES_LCOE = (
         np.sum(Ccap[:10]) * econ.FCR * 1e6 + econ.OnM_subsurface
-    ) / (econ.Eout * gTES.energy_out_tot / LTPC.Qin_tot) / 1e6
+    ) / (econ.Eout * GeoTES.energy_out_tot / LTPC.Qin_tot) / 1e6
     geoTES_LCOE_ITC = (
         np.sum(Ccap[:10]) * econ.FCR * 1e6 * (1.0 - econ.ITC) + econ.OnM_subsurface
-    ) / (econ.Eout * gTES.energy_out_tot / LTPC.Qin_tot) / 1e6
+    ) / (econ.Eout * GeoTES.energy_out_tot / LTPC.Qin_tot) / 1e6
 
-    net_elec = LTPC.Wout_tot - (Energy_discharge_prod + Energy_discharge_inj) - discharge_air_fan
+    net_elec = LTPC.Wout_tot - Energy_discharge_prod - discharge_air_fan
     cap_fac = 100.0 * 1000.0 * net_elec / (
         LTPC.Wout0
-        - Discharge_ProdPumping_Cost_Duty[0] / 1e3
-        - Discharge_InjPumping_Cost_Duty[0] / 1e3
+        - GeoTES.subsurfacePump.W0 / 1e3
         - LTPC.fan0 * LTPC.Wout0
     ) / 8760.0
 
@@ -513,8 +489,8 @@ def main() -> None:
     print(f"Power cycle power output                  = {LTPC.Wout0:6.2f} MW-e")
     positive_wout = LTPC.Wout[last_year_slice][LTPC.Wout[last_year_slice] > 0.0]
     print(f"Average power cycle output                = {np.mean(positive_wout) if positive_wout.size else 0.0:6.2f} MW-e")
-    print(f"Max. thermal power into subsurface        = {np.max(gTES.power[last_year_slice]):6.2f} MW-th")
-    print(f"Max. thermal power out of subsurface      = {-np.min(gTES.power[last_year_slice]):6.2f} MW-th")
+    print(f"Max. thermal power into subsurface        = {np.max(GeoTES.power[last_year_slice]):6.2f} MW-th")
+    print(f"Max. thermal power out of subsurface      = {-np.min(GeoTES.power[last_year_slice]):6.2f} MW-th")
     print(f"Charge production pump power              = {Charge_ProdPumping_Cost_Duty[0] / 1e3:6.2f} MW-e")
     print(f"Charge injection pump power               = {Charge_InjPumping_Cost_Duty[0] / 1e3:6.2f} MW-e")
     print(f"Discharge production pump power           = {Discharge_ProdPumping_Cost_Duty[0] / 1e3:6.2f} MW-e")
@@ -527,12 +503,12 @@ def main() -> None:
     print(f"Heat delivered to low-temp. cycle         = {LTPC.Qin_tot:6.2f} GWh-th")
     print(f"Electricity generated by low-temp. cycle  = {LTPC.Wout_tot:6.2f} GWh-e")
     print(f"Discharge condenser fan parasitic         = {discharge_air_fan:6.2f} GWh-e\n")
-    print(f"Heat delivered to geoTES                  = {gTES.energy_in_tot:6.2f} GWh-th")
-    print(f"Heat extracted from geoTES                = {gTES.energy_out_tot:6.2f} GWh-th")
-    print(f"Max. energy stored in geoTES              = {gTES.energy_capacity:6.2f} GWh-th")
+    print(f"Heat delivered to geoTES                  = {GeoTES.energy_in_tot:6.2f} GWh-th")
+    print(f"Heat extracted from geoTES                = {GeoTES.energy_out_tot:6.2f} GWh-th")
+    print(f"Max. energy stored in geoTES              = {GeoTES.energy_capacity:6.2f} GWh-th")
     print(f"Max. hours of power delivery              = {geoTES_max_hours:6.2f} h")
     print(f"Approx. electricity from max. hours       = {geoTES_max_elec:6.2f} GWh-e\n")
-    print(f"Net annual change in geoTES capacity      = {gTES.net_energy:6.2f} GWh-th")
+    print(f"Net annual change in geoTES capacity      = {GeoTES.net_energy:6.2f} GWh-th")
     print(f"Equivalent hours of power delivery        = {geoTES_capacity_hours:6.2f} h")
     print(f"Approx. electricity from space capacity   = {geoTES_capacity_elec:6.2f} GWh-e\n")
     print(f"Charge production pump consumption        = {charging_hours * Charge_ProdPumping_Cost_Duty[0] / 1e6:6.2f} GWh-e")
@@ -541,10 +517,10 @@ def main() -> None:
     print(f"Discharge injection pump consumption      = {discharging_hours * Discharge_InjPumping_Cost_Duty[0] / 1e6:6.2f} GWh-e\n")
     print(f"Net electricity generated                 = {net_elec:6.2f} GWh-e")
     print(f"Capacity factor                           = {cap_fac:6.2f} %\n")
-    print(f"Number of charging production wells       = {gTES.charge_prod_Nwell:6.2f}")
-    print(f"Number of charging injection wells        = {gTES.charge_inj_Nwell:6.2f}")
-    print(f"Number of discharging production wells    = {gTES.discharge_prod_Nwell:6.2f}")
-    print(f"Number of discharging injection wells     = {gTES.discharge_inj_Nwell:6.2f}\n")
+    print(f"Number of charging production wells       = {GeoTES.charge_prod_Nwell:6.2f}")
+    print(f"Number of charging injection wells        = {GeoTES.charge_inj_Nwell:6.2f}")
+    print(f"Number of discharging production wells    = {GeoTES.discharge_prod_Nwell:6.2f}")
+    print(f"Number of discharging injection wells     = {GeoTES.discharge_inj_Nwell:6.2f}\n")
 
     print("\nSUBSURFACE COST RESULTS\n")
     print(f"Total Exploration Cost          = {Total_Exploration_Cost/1e6:6.2f} M$")
@@ -559,7 +535,7 @@ def main() -> None:
     print(f"Discharge flow line cost        = {Discharge_FlowLineCost/1e6:6.2f} M$\n")
     print(f"Subsurface Capital Cost         = {SubsurfaceCapitalCost/1e6:6.2f} M$")
     print(f"Subsurface O&M Cost             = {SubsurfaceOandMCost/1e6:6.2f} M$")
-    print(f"Capital cost of storage         = {econ.subsurface_capital_cost/(gTES.energy_capacity*1e6):6.2f} $/kWh-th\n")
+    print(f"Capital cost of storage         = {econ.subsurface_capital_cost/(GeoTES.energy_capacity*1e6):6.2f} $/kWh-th\n")
 
     print("SURFACE COST RESULTS\n")
     print(f"Solar field cost                = {CSP.total_cost/1e6:6.2f} M$")
@@ -626,7 +602,7 @@ def main() -> None:
 
     fig = plt.figure(3)
     hours = np.arange(*get_year_slice_indices(nY))
-    plt.plot(hours, gTES.energy[hours] / 1000.0)
+    plt.plot(hours, GeoTES.energy[hours] / 1000.0)
     plt.xlim([0, 8760])
     plt.gca().set_aspect(3.0, adjustable="box")
     plt.xlabel("Hour of the year")
@@ -643,7 +619,7 @@ def main() -> None:
     fig = plt.figure(4)
     n = doy_slice(2022, 1, 27, 1, 31)
     plt.plot(CSP.power[n], label="Solar heat")
-    plt.plot(gTES.power[n], label="Heat to geoTES")
+    plt.plot(GeoTES.power[n], label="Heat to geoTES")
     plt.plot(LTPC.Qin[n], label="Heat to LT power cycle")
     plt.gca().set_aspect(3.0, adjustable="box")
     plt.title("January 27")
@@ -657,7 +633,7 @@ def main() -> None:
     fig = plt.figure(5)
     n = doy_slice(2022, 8, 1, 8, 4)
     plt.plot(CSP.power[n], label="Solar heat")
-    plt.plot(gTES.power[n], label="Heat to geoTES")
+    plt.plot(GeoTES.power[n], label="Heat to geoTES")
     plt.plot(LTPC.Qin[n], label="Heat to LT power cycle")
     plt.gca().set_aspect(3.0, adjustable="box")
     plt.title("August 4")
@@ -671,7 +647,7 @@ def main() -> None:
     fig = plt.figure(6)
     n = doy_slice(2022, 2, 7, 2, 11)
     plt.plot(CSP.power[n], label="Solar heat")
-    plt.plot(gTES.power[n], label="Heat to geoTES")
+    plt.plot(GeoTES.power[n], label="Heat to geoTES")
     plt.plot(LTPC.Qin[n], label="Heat to LT power cycle")
     plt.gca().set_aspect(3.0, adjustable="box")
     plt.title("February 7")
@@ -683,8 +659,8 @@ def main() -> None:
         save_figure(fig, output_dir / "Feb_power_flows", formats)
 
     Net_wout = LTPC.Wout_tot - (Energy_charge_prod + Energy_charge_inj + Energy_discharge_prod + Energy_discharge_inj)
-    cap_hours = (gTES.energy_in_tot * gTES.recovery - gTES.energy_out_tot) * LTPC.eff0 * 1000.0 / LTPC.Wout0
-    Ecap = (gTES.energy_in_tot * gTES.recovery - gTES.energy_out_tot) * LTPC.eff0 * 1e6
+    cap_hours = (GeoTES.energy_in_tot * GeoTES.recovery - GeoTES.energy_out_tot) * LTPC.eff0 * 1000.0 / LTPC.Wout0
+    Ecap = (GeoTES.energy_in_tot * GeoTES.recovery - GeoTES.energy_out_tot) * LTPC.eff0 * 1e6
     d = 0.05
     G = (1 - (1 + d) ** -econ.lifetime) / (1 - (1 + d) ** -1)
 
@@ -702,7 +678,7 @@ def main() -> None:
     print(f"cap_payment_5 = {cap_payment_5: .6f}")
     print(f"cv_10 = {cv_10: .6f}")
     print(f"cap_payment_10 = {cap_payment_10: .6f}")
-    '''
+    
 
 if __name__ == "__main__":
     main()
