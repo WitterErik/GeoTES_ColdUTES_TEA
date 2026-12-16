@@ -489,13 +489,10 @@ def main() -> None:
     print(f"Power cycle power output                  = {LTPC.Wout0:6.2f} MW-e")
     positive_wout = LTPC.Wout[last_year_slice][LTPC.Wout[last_year_slice] > 0.0]
     print(f"Average power cycle output                = {np.mean(positive_wout) if positive_wout.size else 0.0:6.2f} MW-e")
-    print(f"Max. thermal power into subsurface        = {np.max(GeoTES.power[last_year_slice]):6.2f} MW-th")
-    print(f"Max. thermal power out of subsurface      = {-np.min(GeoTES.power[last_year_slice]):6.2f} MW-th")
-    print(f"Charge production pump power              = {Charge_ProdPumping_Cost_Duty[0] / 1e3:6.2f} MW-e")
-    print(f"Charge injection pump power               = {Charge_InjPumping_Cost_Duty[0] / 1e3:6.2f} MW-e")
-    print(f"Discharge production pump power           = {Discharge_ProdPumping_Cost_Duty[0] / 1e3:6.2f} MW-e")
-    print(f"Discharge injection pump power            = {Discharge_InjPumping_Cost_Duty[0] / 1e3:6.2f} MW-e")
-
+    print(f"Max. thermal power into subsurface        = {np.max(GeoTES.Q[last_year_slice]):6.2f} MW-th")
+    print(f"Max. thermal power out of subsurface      = {-np.min(GeoTES.Q[last_year_slice]):6.2f} MW-th")
+    print(f"Subsurface pump power                     = {GeoTES.subsurfacePump.W0[0] / 1e3:6.2f} MW-e")
+    
     print("\nANNUAL ENERGY OUTPUTS\n")
     print(f"Available solar heat                      = {CSP.available_solar_heat:6.2f} GWh-th")
     print(f"Solar heat generated                      = {CSP.solar_thermal_generated:6.2f} GWh-th")
@@ -507,32 +504,24 @@ def main() -> None:
     print(f"Heat extracted from geoTES                = {GeoTES.energy_out_tot:6.2f} GWh-th")
     print(f"Max. energy stored in geoTES              = {GeoTES.energy_capacity:6.2f} GWh-th")
     print(f"Max. hours of power delivery              = {geoTES_max_hours:6.2f} h")
-    print(f"Approx. electricity from max. hours       = {geoTES_max_elec:6.2f} GWh-e\n")
+    print(f"Approx. electricity from max. hours       = {geoTES_max_elec[0]:6.2f} GWh-e\n")
     print(f"Net annual change in geoTES capacity      = {GeoTES.net_energy:6.2f} GWh-th")
     print(f"Equivalent hours of power delivery        = {geoTES_capacity_hours:6.2f} h")
-    print(f"Approx. electricity from space capacity   = {geoTES_capacity_elec:6.2f} GWh-e\n")
-    print(f"Charge production pump consumption        = {charging_hours * Charge_ProdPumping_Cost_Duty[0] / 1e6:6.2f} GWh-e")
-    print(f"Charge injection pump consumption         = {charging_hours * Charge_InjPumping_Cost_Duty[0] / 1e6:6.2f} GWh-e")
-    print(f"Discharge production pump consumption     = {discharging_hours * Discharge_ProdPumping_Cost_Duty[0] / 1e6:6.2f} GWh-e")
-    print(f"Discharge injection pump consumption      = {discharging_hours * Discharge_InjPumping_Cost_Duty[0] / 1e6:6.2f} GWh-e\n")
+    print(f"Approx. electricity from space capacity   = {geoTES_capacity_elec[0]:6.2f} GWh-e\n")
+    print(f"Charge pump energy consumption            = {Energy_charge_prod / 1e6:6.2f} GWh-e")
+    print(f"Discharge pump energy consumption         = {Energy_discharge_prod / 1e6:6.2f} GWh-e")
     print(f"Net electricity generated                 = {net_elec:6.2f} GWh-e")
-    print(f"Capacity factor                           = {cap_fac:6.2f} %\n")
-    print(f"Number of charging production wells       = {GeoTES.charge_prod_Nwell:6.2f}")
-    print(f"Number of charging injection wells        = {GeoTES.charge_inj_Nwell:6.2f}")
-    print(f"Number of discharging production wells    = {GeoTES.discharge_prod_Nwell:6.2f}")
-    print(f"Number of discharging injection wells     = {GeoTES.discharge_inj_Nwell:6.2f}\n")
-
+    print(f"Capacity factor                           = {cap_fac[0]:6.2f} %\n")
+    print(f"Number of hot wells                       = {GeoTES.Nwell_hot:6.2f}")
+    print(f"Number of cold wells                      = {GeoTES.Nwell_cld:6.2f}")
+    
     print("\nSUBSURFACE COST RESULTS\n")
     print(f"Total Exploration Cost          = {Total_Exploration_Cost/1e6:6.2f} M$")
     print(f"Permitting cost                 = {FieldDevPlantPermitting/1e6:6.2f} M$\n")
-    print(f"Total Charge Drilling Cost      = {(Total_Charge_Drilling_Cost_prod + Total_Charge_Drilling_Cost_inj)/1e6:6.2f} M$")
-    print(f"Charge production pump cost     = {Charge_ProdPumping_Cost_Duty[1]/1e6:6.2f} M$")
-    print(f"Charge injection pump cost      = {Charge_InjPumping_Cost_Duty[1]/1e6:6.2f} M$")
+    print(f"Total Hot Well Drilling Cost    = {GeoTES.hotWell.drilling_cost/1e6:6.2f} M$")
+    print(f"Total Cold Well Drilling Cost   = {GeoTES.cldWell.drilling_cost/1e6:6.2f} M$")
+    print(f"Total pump cost                 = {GeoTES.subsurfacePump.totalCost[0]/1e6:6.2f} M$")
     print(f"Charge flow line cost           = {Charge_FlowLineCost/1e6:6.2f} M$\n")
-    print(f"Total Discharge Drilling Cost   = {(Total_Discharge_Drilling_Cost_prod + Total_Discharge_Drilling_Cost_inj)/1e6:6.2f} M$")
-    print(f"Discharge production pump cost  = {Discharge_ProdPumping_Cost_Duty[1]/1e6:6.2f} M$")
-    print(f"Discharge injection pump cost   = {Discharge_InjPumping_Cost_Duty[1]/1e6:6.2f} M$")
-    print(f"Discharge flow line cost        = {Discharge_FlowLineCost/1e6:6.2f} M$\n")
     print(f"Subsurface Capital Cost         = {SubsurfaceCapitalCost/1e6:6.2f} M$")
     print(f"Subsurface O&M Cost             = {SubsurfaceOandMCost/1e6:6.2f} M$")
     print(f"Capital cost of storage         = {econ.subsurface_capital_cost/(GeoTES.energy_capacity*1e6):6.2f} $/kWh-th\n")
@@ -554,6 +543,7 @@ def main() -> None:
     print(f"LCOH (ITC)                      = {econ.LCOH_ITC:6.3f} $/kWh-th")
     print(f"GeoTES contribution to LCOE (ITC) = {geoTES_LCOE_ITC:6.3f} $/kWh-e\n")
 
+    '''
     formats = ["png", "svg"]
 
     fig = plt.figure(1)
@@ -658,7 +648,7 @@ def main() -> None:
     if save_figs:
         save_figure(fig, output_dir / "Feb_power_flows", formats)
 
-    Net_wout = LTPC.Wout_tot - (Energy_charge_prod + Energy_charge_inj + Energy_discharge_prod + Energy_discharge_inj)
+    Net_wout = LTPC.Wout_tot - (Energy_charge_prod + Energy_discharge_prod)
     cap_hours = (GeoTES.energy_in_tot * GeoTES.recovery - GeoTES.energy_out_tot) * LTPC.eff0 * 1000.0 / LTPC.Wout0
     Ecap = (GeoTES.energy_in_tot * GeoTES.recovery - GeoTES.energy_out_tot) * LTPC.eff0 * 1e6
     d = 0.05
@@ -678,7 +668,7 @@ def main() -> None:
     print(f"cap_payment_5 = {cap_payment_5: .6f}")
     print(f"cv_10 = {cv_10: .6f}")
     print(f"cap_payment_10 = {cap_payment_10: .6f}")
-    
+    '''
 
 if __name__ == "__main__":
     main()
