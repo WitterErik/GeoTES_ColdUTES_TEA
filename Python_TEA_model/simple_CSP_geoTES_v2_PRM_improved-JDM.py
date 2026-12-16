@@ -27,6 +27,8 @@ from ProductionPumpingCost import ProductionPumpingCost
 # manually specify the path from this directory to the one that contains
 # the Cold-UTES code
 target_dir = Path(__file__).resolve().parent.parent.parent.parent / "FY25_Data_Center_Cooling/FY25_DMA_Initiative_Cold_UTES/TEA Codes/"
+#target_dir = Path(__file__).resolve().parents[2] / "FY25_DMA_Initiative_Cold_UTES" / "TEA Codes"
+
 sys.path.insert(0, str(target_dir))
 
 # Now import the file normally (without .py)

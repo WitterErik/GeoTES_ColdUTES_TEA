@@ -17,8 +17,15 @@ def run_dispatch(plant):
     print("☁️  Simulating meteorological solar performance (call_SAM)...")
     sam_output = call_SAM(csp, power_cycle)
 
-    csp.mirror_aperture = sam_output.mirror_area
-    csp.land_area = sam_output.land_area
+    if csp.mirror_aperture_source == "user":
+        csp.mirror_aperture = csp.get_manual_mirror_aperture()
+    else:
+        csp.mirror_aperture = sam_output.mirror_area
+
+    if csp.land_area_source == "user":
+        csp.land_area = csp.get_manual_land_area()
+    else:
+        csp.land_area = sam_output.land_area
     csp.nominal_eff = sam_output.nominal_eff
     csp.annual_eff = sam_output.annual_eff
     csp.DNI = sam_output.DNI

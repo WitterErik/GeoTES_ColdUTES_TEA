@@ -135,6 +135,15 @@ def print_report(results):
     positive_wout = cycle.Wout[year_start:year_end]
     positive_wout = positive_wout[positive_wout > 0]
 
+    # Mirror cost intensity metrics for external cost-basis comparisons.
+    annual_solar_mwh_th = csp.solar_thermal_generated * 1000.0
+    mirror_capex_per_mwh_th = (
+        csp.mirror_cost / annual_solar_mwh_th if annual_solar_mwh_th > 0 else np.nan
+    )
+    mirror_levelized_per_mwh_th = (
+        csp.mirror_cost * econ.FCR / annual_solar_mwh_th if annual_solar_mwh_th > 0 else np.nan
+    )
+
     print("\nPOWER OUTPUTS\n")
     print(f"Maximum solar power generated             = {np.max(csp.power):6.2f} MW-th")
     print(f"Power cycle power output                  = {cycle.Wout0:6.2f} MW-e")
@@ -226,6 +235,10 @@ def print_report(results):
 
     print("SURFACE COST RESULTS\n")
     print(f"Solar field cost                = {csp.total_cost / 1e6:6.2f} M$")
+    print(f"Mirror cost                     = {csp.mirror_cost / 1e6:6.2f} M$")
+    print(f"Mirror CAPEX intensity          = {mirror_capex_per_mwh_th:6.2f} $/MWh-th")
+    print(f"Mirror levelized CAPEX only     = {mirror_levelized_per_mwh_th:6.2f} $/MWh-th")
+    print("  Basis: final-year solar heat generated (MWh-th/yr).")
     print(f"Low-temp. power cycle cost      = {cycle.total_cost / 1e6:6.2f} M$\n")
     print(f"Surface capital cost            = {econ.surface_capital_cost / 1e6:6.2f} M$")
     print(f"Surface O&M cost                = {econ.OnM_surface / 1e6:6.2f} M$\n")

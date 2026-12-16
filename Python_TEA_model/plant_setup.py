@@ -29,6 +29,13 @@ def initialize_plant():
         csp_specs["csp_land_mult"],
         user_inputs.csp_costs,
         n_years,
+        mirror_aperture_source=csp_specs["mirror_aperture_source"],
+        land_area_source=csp_specs["land_area_source"],
+        aperture_width=csp_specs["aperture_width"],
+        aperture_length=csp_specs["aperture_length"],
+        number_of_arrays=csp_specs["number_of_arrays"],
+        mirror_aperture=csp_specs["mirror_aperture"],
+        land_area=csp_specs["land_area"],
     )
 
     power_cycle = thermo_cycle_class(

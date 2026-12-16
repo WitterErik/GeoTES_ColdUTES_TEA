@@ -54,13 +54,25 @@ csp_specs = {
     "csp_tmax": 250,             # Max temperature, C
     "csp_tmin": 100,             # Min temperature, C
     "csp_land_mult": 1.1,
+    "mirror_aperture_source": "sam",  # "sam" or "user"
+    "land_area_source": "sam",        # "sam" or "user"
+    "aperture_width": 8.2,             # m, used in user mirror calculation
+    "aperture_length": 21.0,           # m, used in user mirror calculation
+    "number_of_arrays": 24,
+    "mirror_aperture": 0.0,            # m2, single-array override; 0 calculates as width x length
+    "land_area": 0.0,                  # m2, total user override; 0 calculates as mirror area x array count
 }
 
 # Cost sub-dictionary
 csp_costs = {
-    "mirror": 105,               # Mirror cost, $/m2
-    "land": 20,                  # Site improvements, $/m2
-    "HX": 250                    # Heat exchanger to high-temp TES, $/kWh-th
+    "solar_field": 105,                 # Mirror cost, structures, drives, pylons, $/m2
+    "land": 20,                         # Site improvements, $/m2
+    "foundations": 130,                 # Land and foundations & wind fence, $/m2
+    "balance_of_field": 38,             # electrical instrumentation, controls, installation, $/m2
+    "indirect_costs": 80,               # construction-related, QA/QC, commissioning, travel etc.
+    "fixed_costs": 640000,             # assembly, tooling, etc., $
+    "HX": 250                           # Heat exchanger to high-temp TES, $/kWh-th
+
 }
 
 # ==========================================
