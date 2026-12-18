@@ -9,14 +9,16 @@ SAM_dir = base_dir / "SAM"
 data_dir = base_dir / "data"
 
 output_dir = base_dir / "Outputs"
+utes_package_root = base_dir.parent.parent / "FY25_DMA_Initiative_Cold_UTES" / "TEA Codes"
 
 # ==========================================
 # system and simulation parameters
 # ==========================================
 system = {
     "location": "Antelope Hills CA",
-    "nY": 2,                 # number of years to run simulation
+    "nY": 1, #2,                 # number of years to run simulation
     "save_figs": True,      # true to save plots
+    "dispatch_profile": "jdm",  # "jdm" replicates the JDM script; "thermal_load" uses qload dispatch
 }
 
 # ==========================================
@@ -38,9 +40,9 @@ phases = {
 
 # daily operating hours of interest
 operating_hours = {
-    "op_hour1": list(range(17, 25)),
-    "op_hour2": list(range(17, 24)),
-    "op_hour3": list(range(17, 24))
+    "op_hour1": list(range(17, 23)),#list(range(17, 25)),
+    "op_hour2": list(range(17, 23)), #list(range(17, 24)),
+    "op_hour3": list(range(17, 23)) #list(range(17, 24))
 }
 
 # ==========================================
@@ -49,7 +51,7 @@ operating_hours = {
 csp_specs = {
     "mirror_type": "Parabolic trough",
     "nominal_dni": 950,          # Nominal Direct Normal Irradiance, W/m2
-    "solar_multiple": 2.5,
+    "solar_multiple": 1.75, #2.5,
     "initial_size": 100,
     "csp_tmax": 250,             # Max temperature, C
     "csp_tmin": 100,             # Min temperature, C
@@ -67,10 +69,10 @@ csp_specs = {
 csp_costs = {
     "solar_field": 105,                 # Mirror cost, structures, drives, pylons, $/m2
     "land": 20,                         # Site improvements, $/m2
-    "foundations": 130,                 # Land and foundations & wind fence, $/m2
-    "balance_of_field": 38,             # electrical instrumentation, controls, installation, $/m2
-    "indirect_costs": 80,               # construction-related, QA/QC, commissioning, travel etc.
-    "fixed_costs": 640000,             # assembly, tooling, etc., $
+    "foundations": 0, #130,                 # Land and foundations & wind fence, $/m2
+    "balance_of_field": 0, #38,             # electrical instrumentation, controls, installation, $/m2
+    "indirect_costs": 0, #80,               # construction-related, QA/QC, commissioning, travel etc.
+    "fixed_costs": 0, #640000,             # assembly, tooling, etc., $
     "HX": 250                           # Heat exchanger to high-temp TES, $/kWh-th
 
 }
@@ -107,14 +109,15 @@ gtes_well_pattern = {
 }
 
 gtes_settings = {
-    "recovery" : 0.95 ,           # Fraction of input thermal energy that is recovered
+    "recovery" : 0.9, #0.95 ,           # Fraction of input thermal energy that is recovered
     "Tinit" : 50,                 # Initial reservoir temperature, C
-    "Qmax" : 920.63 + 3 * 200,    # Maximum charging power input, MWh-th
+    "Qmax" : 920.63 , #+ 3 * 200,    # Maximum charging power input, MWh-th
     "fluid" : 'water',            # type of fluid
-    "mode": "continuous"          # separate, continuous, or push-pull
+    "mode": "continuous",         # separate, continuous, or push-pull
+    "backend": "utes"             # "utes" or "updated"
 }
 
-qload = 200.0  # Thermal load, MW-th
+qload = 0.0  # JDM parity mode does not use a separate thermal load
 
 # define the production and injection flow rates in L/s
 gtes_flowrate = {
@@ -123,11 +126,21 @@ gtes_flowrate = {
 }
 
 gtes_props = {
-    "rho": 2000,           # Rock density, kg/m3
-    "cp": 800,             # Rock heat capacity, J/kg.K
+    "rho": 2350, #2000,           # Rock density, kg/m3
+    "cp": 930, #800,             # Rock heat capacity, J/kg.K
     "void": 0.32,          # Porosity
     "depth": 500,          # Well depth, m
-    "thickness": 100       # Production thickness, m
+    "thickness": 150,      # Production thickness, m
+    "permeability": 5e-11,
+    "well_spacing": 60,
+    "width": 500,
+    "length": 160,
+    "Thot": 250,
+    "Tcld": 50,
+    # MainCode uses MW-to-W; the current external UTES method used by JDM uses 1,000.
+    # This changes the calculated flow, well counts, and associated subsurface costs.
+    "well_mdot_multiplier": 1_000_000.0,
+    "well_count_rounding": "trunc",
 }
 
 

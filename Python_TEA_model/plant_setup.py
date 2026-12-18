@@ -10,6 +10,7 @@ from fluid_class_update import calc_fluid_props
 from geoTES_class_update import geoTES_class
 from solar_class_update import solar_class
 from thermo_cycle_class_update import thermo_cycle_class
+from utes_adapter import UTESAdapter
 
 
 def initialize_plant():
@@ -38,27 +39,43 @@ def initialize_plant():
         land_area=csp_specs["land_area"],
     )
 
+    ltpc_design = dict(user_inputs.ltpc_design)
+    ltpc_design["jdm_cost_mode"] = (
+        str(user_inputs.system.get("dispatch_profile", "thermal_load")).lower() == "jdm"
+    )
     power_cycle = thermo_cycle_class(
         user_inputs.ltpc_type,
-        user_inputs.ltpc_design,
+        ltpc_design,
         str(user_inputs.ltpc_foff),
         user_inputs.ltpc_costs,
         n_years,
     )
 
     settings = user_inputs.gtes_settings
-    geotes = geoTES_class(
-        settings["recovery"],
-        settings["Tinit"],
-        user_inputs.gtes_flowrate,
-        settings["Qmax"],
-        user_inputs.gtes_props,
-        settings["fluid"],
-        settings["mode"],
-        n_years,
-        user_inputs.gtes_well_pattern,
-        user_inputs.reversible_wells,
-    )
+    if settings["mode"] == "continuous" and settings.get("backend", "updated") == "utes":
+        geotes = UTESAdapter(
+            settings["recovery"],
+            settings["Tinit"],
+            user_inputs.gtes_flowrate,
+            settings["Qmax"],
+            user_inputs.gtes_props,
+            settings["fluid"],
+            n_years,
+            user_inputs.reversible_wells,
+        )
+    else:
+        geotes = geoTES_class(
+            settings["recovery"],
+            settings["Tinit"],
+            user_inputs.gtes_flowrate,
+            settings["Qmax"],
+            user_inputs.gtes_props,
+            settings["fluid"],
+            settings["mode"],
+            n_years,
+            user_inputs.gtes_well_pattern,
+            user_inputs.reversible_wells,
+        )
 
     (
         geotes.charge_production,

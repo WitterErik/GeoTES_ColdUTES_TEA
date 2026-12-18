@@ -176,10 +176,18 @@ def print_report(results):
     print(f"Net annual change in geoTES capacity      = {geotes.net_energy:6.2f} GWh-th")
     print(f"Equivalent hours of power delivery        = {results.geotes_capacity_hours:6.2f} h")
     print(f"Approx. electricity from space capacity   = {results.geotes_capacity_elec:6.2f} GWh-e\n")
-    print(f"Charge production pump consumption        = {results.charging_hours * results.charge_prod_duty[0] / 1e6:6.2f} GWh-e")
-    print(f"Charge injection pump consumption         = {results.charging_hours * results.charge_inj_duty[0] / 1e6:6.2f} GWh-e")
-    print(f"Discharge production pump consumption     = {results.discharging_hours * results.discharge_prod_duty[0] / 1e6:6.2f} GWh-e")
-    print(f"Discharge injection pump consumption      = {results.discharging_hours * results.discharge_inj_duty[0] / 1e6:6.2f} GWh-e\n")
+    if hasattr(results, "charge_pump_energy"):
+        charge_pump_consumption = results.charge_pump_energy / 1e6
+    else:
+        charge_pump_consumption = results.charging_hours * results.charge_prod_duty[0] / 1e6
+    if hasattr(results, "discharge_pump_energy"):
+        discharge_pump_consumption = results.discharge_pump_energy / 1e6
+    else:
+        discharge_pump_consumption = results.discharging_hours * results.discharge_prod_duty[0] / 1e6
+    print(f"Charge production pump consumption        = {charge_pump_consumption:6.2f} GWh-e")
+    print(f"Charge injection pump consumption         = {0.0:6.2f} GWh-e")
+    print(f"Discharge production pump consumption     = {discharge_pump_consumption:6.2f} GWh-e")
+    print(f"Discharge injection pump consumption      = {0.0:6.2f} GWh-e\n")
     print(f"Net electricity generated                 = {results.net_electricity:6.2f} GWh-e")
     print(f"Capacity factor                           = {results.capacity_factor:6.2f} %\n")
     print(f"Number of charging production wells       = {geotes.charge_prod_Nwell:6.2f}")
@@ -220,6 +228,7 @@ def print_report(results):
     print("\nSUBSURFACE COST RESULTS\n")
     print(f"Total Exploration Cost          = {results.exploration_cost / 1e6:6.2f} M$")
     print(f"Permitting cost                 = {results.permitting_cost / 1e6:6.2f} M$\n")
+    # For UTES, this combines the hot and cold drilling costs that JDM prints separately.
     print(f"Total Charge Drilling Cost      = {(results.charge_drill_prod + results.charge_drill_inj) / 1e6:6.2f} M$")
     print(f"Charge production pump cost     = {results.charge_prod_duty[1] / 1e6:6.2f} M$")
     print(f"Charge injection pump cost      = {results.charge_inj_duty[1] / 1e6:6.2f} M$")
