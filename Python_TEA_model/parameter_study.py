@@ -41,6 +41,19 @@ PLOT_METRICS = DEFAULT_PLOT_METRICS.copy()
 # Predefined studies: {name: {parameter_path: [values]}}; multiple keys = full grid
 # ---------------------------------------------------------------------------
 STUDIES = {
+    # MainCode plant scenarios
+    "original_199MW": {
+        "ltpc_design.Wout": [199.0],
+        "gtes_settings.Qmax": [920.63],
+    },
+    "demo_100kW": {
+        "ltpc_design.Wout": [0.1],
+        "gtes_settings.Qmax": [920.63 * 0.1 / 199.0],
+    },
+    "expansion_45MW": {
+        "ltpc_design.Wout": [45.0],
+        "gtes_settings.Qmax": [920.63 * 45.0 / 199.0],
+    },
     # Sizing of the CSP field vs. thermal load / power block
     "solar_multiple": {"csp_specs.solar_multiple": [1.5, 2.0, 2.5, 3.0, 3.5, 4.0]},
     "load_size": {"qload": [100.0, 150.0, 200.0, 250.0, 300.0]},

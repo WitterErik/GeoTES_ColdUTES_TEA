@@ -19,6 +19,25 @@ system = {
     "nY": 1, #2,                 # number of years to run simulation
     "save_figs": True,      # true to save plots
     "dispatch_profile": "jdm",  # "jdm" replicates the JDM script; "thermal_load" uses qload dispatch
+    "plant_scenario": "original",  # "original", "demonstration", or "commercial"
+}
+
+# MainCode plant scenarios. Commercial is 45 MW-e total; it is not 45 MW-e added
+# to the demonstration. CSP field sizing remains in csp_specs below: SAM sizing uses
+# solar_multiple, while explicit sizing uses mirror_aperture_source="user".
+plant_scenarios = {
+    "original": {
+        "power_mw_e": 199.0,
+        "Qmax": 920.63,
+    },
+    "demonstration": {
+        "power_mw_e": 0.1,
+        "Qmax": 920.63 * 0.1 / 199.0,
+    },
+    "commercial": {
+        "power_mw_e": 45.0,
+        "Qmax": 920.63 * 45.0 / 199.0,
+    },
 }
 
 # ==========================================

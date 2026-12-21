@@ -18,7 +18,21 @@ def initialize_plant():
     location = user_inputs.system["location"]
     n_years = int(user_inputs.system["nY"])
 
-    csp_specs = user_inputs.csp_specs
+    csp_specs = dict(user_inputs.csp_specs)
+    ltpc_design = dict(user_inputs.ltpc_design)
+    settings = dict(user_inputs.gtes_settings)
+
+    scenario_name = str(user_inputs.system.get("plant_scenario", "baseline")).lower()
+    if scenario_name != "baseline":
+        if scenario_name not in user_inputs.plant_scenarios:
+            raise ValueError(
+                f"Unknown plant_scenario '{scenario_name}'. "
+                f"Choose: baseline, {', '.join(user_inputs.plant_scenarios)}"
+            )
+        scenario = user_inputs.plant_scenarios[scenario_name]
+        ltpc_design["Wout"] = float(scenario["power_mw_e"])
+        settings["Qmax"] = float(scenario["Qmax"])
+
     csp = solar_class(
         location,
         csp_specs["mirror_type"],
@@ -39,7 +53,6 @@ def initialize_plant():
         land_area=csp_specs["land_area"],
     )
 
-    ltpc_design = dict(user_inputs.ltpc_design)
     ltpc_design["jdm_cost_mode"] = (
         str(user_inputs.system.get("dispatch_profile", "thermal_load")).lower() == "jdm"
     )
@@ -51,7 +64,6 @@ def initialize_plant():
         n_years,
     )
 
-    settings = user_inputs.gtes_settings
     if settings["mode"] == "continuous" and settings.get("backend", "updated") == "utes":
         geotes = UTESAdapter(
             settings["recovery"],
