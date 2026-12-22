@@ -58,7 +58,10 @@ class thermo_cycle_class:
 
             self.Qout0 = self.Qin0 - self.Wout0
             self.Qout0 = self.Qin0 - self.Wout0
-            self.Qrej0 = self.Qout0 
+            if PC_design.get("jdm_cost_mode", False):
+                self.Qrej0 = 0.0
+            else:
+                self.Qrej0 = self.Qout0
 
         elif self.type == 'HP':
             self.Win0 = PC_design.get("Win", 0.0)

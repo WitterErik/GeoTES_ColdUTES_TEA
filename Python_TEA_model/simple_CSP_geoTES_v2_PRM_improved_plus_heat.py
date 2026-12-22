@@ -5,6 +5,8 @@ from pathlib import Path
 
 import matplotlib.pyplot as plt
 import numpy as np
+from openpyxl import Workbook
+from openpyxl.styles import Alignment, Font
 
 project_root = Path(__file__).resolve().parent
 subsurface_module_path = project_root / "Subsurface TEA Model"
@@ -46,6 +48,132 @@ def build_operating_hours() -> tuple[tuple[int, int], tuple[int, int], tuple[int
 def get_year_slice_indices(nY: int) -> tuple[int, int]:
     hours = 8760
     return (nY - 1) * hours, nY * hours
+
+
+def export_standalone_report(
+    output_dir: Path,
+    run_inputs: dict,
+    CSP,
+    LTPC,
+    gTES,
+    econ,
+    Qload,
+    Qload_hourly,
+    Ccap,
+    LCOE_mat,
+    net_elec,
+    cap_fac,
+    SubsurfaceCapitalCost,
+    SubsurfaceOandMCost,
+    geoTES_LCOE,
+    geoTES_LCOE_ITC,
+) -> Path:
+    workbook = Workbook()
+
+    summary = workbook.active
+    summary.title = "Summary"
+    summary.append(["Parameter", "Value", "Units"])
+    summary_rows = [
+        ("Maximum solar power", float(np.max(CSP.power)), "MW-th"),
+        ("Power-cycle output", float(LTPC.Wout0), "MW-e"),
+        ("Available solar heat", float(CSP.available_solar_heat), "GWh-th"),
+        ("Solar heat generated", float(CSP.solar_thermal_generated), "GWh-th"),
+        ("Dumped solar heat", float(CSP.total_dumped), "GWh-th"),
+        ("Heat delivered to low-temperature cycle", float(LTPC.Qin_tot), "GWh-th"),
+        ("Electricity generated", float(LTPC.Wout_tot), "GWh-e"),
+        ("Thermal load delivered", float(econ.Qout), "GWh-th"),
+        ("Heat delivered to geoTES", float(gTES.energy_in_tot), "GWh-th"),
+        ("Heat extracted from geoTES", float(gTES.energy_out_tot), "GWh-th"),
+        ("Maximum geoTES energy", float(gTES.energy_capacity), "GWh-th"),
+        ("Net annual geoTES change", float(gTES.net_energy), "GWh-th"),
+        ("Net electricity generated", float(net_elec), "GWh-e"),
+        ("Capacity factor", float(cap_fac), "%"),
+        ("Solar field cost", float(CSP.total_cost / 1e6), "M$"),
+        ("Power-cycle cost", float(LTPC.total_cost / 1e6), "M$"),
+        ("Subsurface capital cost", float(SubsurfaceCapitalCost / 1e6), "M$"),
+        ("Subsurface O&M cost", float(SubsurfaceOandMCost / 1e6), "M$/yr"),
+        ("Surface capital cost", float(econ.surface_capital_cost / 1e6), "M$"),
+        ("Surface O&M cost", float(econ.OnM_surface / 1e6), "M$/yr"),
+        ("Total capital cost", float(econ.total_capital_cost / 1e6), "M$"),
+        ("LCOE", float(econ.LCOE), "$/kWh-e"),
+        ("LCOH", float(econ.LCOH), "$/kWh-th"),
+        ("GeoTES contribution to LCOE", float(geoTES_LCOE), "$/kWh-e"),
+        ("GeoTES contribution to LCOE with ITC", float(geoTES_LCOE_ITC), "$/kWh-e"),
+    ]
+    for row in summary_rows:
+        summary.append(row)
+
+    inputs = workbook.create_sheet("Run Inputs")
+    inputs.append(["Section", "Parameter", "Value"])
+    for section_name, section_value in run_inputs.items():
+        if isinstance(section_value, dict):
+            for parameter, value in section_value.items():
+                if isinstance(value, (dict, list, tuple, np.ndarray)):
+                    value = str(value)
+                inputs.append([section_name, parameter, value])
+        else:
+            if isinstance(section_value, (dict, list, tuple, np.ndarray)):
+                section_value = str(section_value)
+            inputs.append([section_name, section_name, section_value])
+
+    hourly = workbook.create_sheet("Hourly Results")
+    hourly.append([
+        "Hour",
+        "Solar thermal power (MW-th)",
+        "Thermal load (MW-th)",
+        "geoTES power (MW-th)",
+        "geoTES energy (GWh-th)",
+        "Power-cycle Qin (MW-th)",
+        "Power-cycle Wout (MW-e)",
+    ])
+    for index in range(len(CSP.power)):
+        hourly.append([
+            index,
+            float(CSP.power[index]),
+            float(Qload_hourly[index]),
+            float(gTES.power[index]),
+            float(gTES.energy[index] / 1000.0),
+            float(LTPC.Qin[index]),
+            float(LTPC.Wout[index]),
+        ])
+
+    costs = workbook.create_sheet("Capital Costs")
+    costs.append(["Cost component", "Capital cost (M$)", "LCOE contribution ($/kWh-e)"])
+    cost_names = [
+        "Exploration",
+        "Permitting",
+        "Charge drilling",
+        "Charge production pumps",
+        "Charge injection pumps",
+        "Charge flow line",
+        "Discharge drilling",
+        "Discharge production pumps",
+        "Discharge injection pumps",
+        "Discharge flow line",
+        "CSP",
+        "Low-temperature power cycle",
+    ]
+    for index, name in enumerate(cost_names):
+        lcoe_value = float(LCOE_mat[index]) if index < len(LCOE_mat) else 0.0
+        costs.append([name, float(Ccap[index]), lcoe_value])
+
+    for sheet in workbook.worksheets:
+        sheet.freeze_panes = "A2"
+        sheet.auto_filter.ref = sheet.dimensions
+        for cell in sheet[1]:
+            cell.font = Font(bold=True)
+        for column_cells in sheet.columns:
+            width = min(max(len(str(cell.value)) if cell.value is not None else 0 for cell in column_cells) + 2, 60)
+            sheet.column_dimensions[column_cells[0].column_letter].width = max(width, 12)
+        for row in sheet.iter_rows():
+            for cell in row:
+                cell.alignment = Alignment(vertical="top")
+
+    output_path = output_dir / (
+        f"GeoTES_TEA_report_{datetime.datetime.now():%Y%m%d_%H%M%S}.xlsx"
+    )
+    workbook.save(output_path)
+    return output_path
 
 
 def main() -> None:
@@ -674,6 +802,52 @@ def main() -> None:
     print(f"LCOE (ITC)                      = {econ.LCOE_ITC:6.3f} $/kWh-e")
     print(f"LCOH (ITC)                      = {econ.LCOH_ITC:6.3f} $/kWh-th")
     print(f"GeoTES contribution to LCOE (ITC) = {geoTES_LCOE_ITC:6.3f} $/kWh-e\n")
+
+    run_inputs = {
+        "Location": location,
+        "Years": nY,
+        "Thermal load": {"MW-th": Qload},
+        "CSP specifications": {
+            "mirror_type": mirror_type,
+            "nominal_dni": nominal_DNI,
+            "solar_multiple": solar_multiple,
+            "csp_tmax": CSP_Tmax,
+            "csp_tmin": CSP_Tmin,
+            "csp_land_mult": CSP_land_mult,
+        },
+        "CSP costs": CSP_cost,
+        "LTPC design": LTPC_design,
+        "LTPC costs": LTPC_cost,
+        "GeoTES settings": {
+            "mode": gTES_mode,
+            "recovery": gTES_recovery,
+            "Tinit": gTES_Tinit,
+            "Qmax": gTES_Qmax,
+            "depth": gTES_props["depth"],
+            "thickness": gTES_props["thickness"],
+        },
+        "Finance": finance,
+    }
+
+    report_path = export_standalone_report(
+        output_dir,
+        run_inputs,
+        CSP,
+        LTPC,
+        gTES,
+        econ,
+        Qload,
+        Qload_hourly,
+        Ccap,
+        LCOE_mat,
+        net_elec,
+        cap_fac,
+        SubsurfaceCapitalCost,
+        SubsurfaceOandMCost,
+        geoTES_LCOE,
+        geoTES_LCOE_ITC,
+    )
+    print(f"Excel report exported to: {report_path}")
 
 
 if __name__ == "__main__":

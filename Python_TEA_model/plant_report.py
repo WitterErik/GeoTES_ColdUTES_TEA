@@ -135,6 +135,15 @@ def print_report(results):
     positive_wout = cycle.Wout[year_start:year_end]
     positive_wout = positive_wout[positive_wout > 0]
 
+    # Mirror cost intensity metrics for external cost-basis comparisons.
+    annual_solar_mwh_th = csp.solar_thermal_generated * 1000.0
+    mirror_capex_per_mwh_th = (
+        csp.mirror_cost / annual_solar_mwh_th if annual_solar_mwh_th > 0 else np.nan
+    )
+    mirror_levelized_per_mwh_th = (
+        csp.mirror_cost * econ.FCR / annual_solar_mwh_th if annual_solar_mwh_th > 0 else np.nan
+    )
+
     print("\nPOWER OUTPUTS\n")
     print(f"Maximum solar power generated             = {np.max(csp.power):6.2f} MW-th")
     print(f"Power cycle power output                  = {cycle.Wout0:6.2f} MW-e")
@@ -167,10 +176,18 @@ def print_report(results):
     print(f"Net annual change in geoTES capacity      = {geotes.net_energy:6.2f} GWh-th")
     print(f"Equivalent hours of power delivery        = {results.geotes_capacity_hours:6.2f} h")
     print(f"Approx. electricity from space capacity   = {results.geotes_capacity_elec:6.2f} GWh-e\n")
-    print(f"Charge production pump consumption        = {results.charging_hours * results.charge_prod_duty[0] / 1e6:6.2f} GWh-e")
-    print(f"Charge injection pump consumption         = {results.charging_hours * results.charge_inj_duty[0] / 1e6:6.2f} GWh-e")
-    print(f"Discharge production pump consumption     = {results.discharging_hours * results.discharge_prod_duty[0] / 1e6:6.2f} GWh-e")
-    print(f"Discharge injection pump consumption      = {results.discharging_hours * results.discharge_inj_duty[0] / 1e6:6.2f} GWh-e\n")
+    if hasattr(results, "charge_pump_energy"):
+        charge_pump_consumption = results.charge_pump_energy / 1e6
+    else:
+        charge_pump_consumption = results.charging_hours * results.charge_prod_duty[0] / 1e6
+    if hasattr(results, "discharge_pump_energy"):
+        discharge_pump_consumption = results.discharge_pump_energy / 1e6
+    else:
+        discharge_pump_consumption = results.discharging_hours * results.discharge_prod_duty[0] / 1e6
+    print(f"Charge production pump consumption        = {charge_pump_consumption:6.2f} GWh-e")
+    print(f"Charge injection pump consumption         = {0.0:6.2f} GWh-e")
+    print(f"Discharge production pump consumption     = {discharge_pump_consumption:6.2f} GWh-e")
+    print(f"Discharge injection pump consumption      = {0.0:6.2f} GWh-e\n")
     print(f"Net electricity generated                 = {results.net_electricity:6.2f} GWh-e")
     print(f"Capacity factor                           = {results.capacity_factor:6.2f} %\n")
     print(f"Number of charging production wells       = {geotes.charge_prod_Nwell:6.2f}")
@@ -211,6 +228,7 @@ def print_report(results):
     print("\nSUBSURFACE COST RESULTS\n")
     print(f"Total Exploration Cost          = {results.exploration_cost / 1e6:6.2f} M$")
     print(f"Permitting cost                 = {results.permitting_cost / 1e6:6.2f} M$\n")
+    # For UTES, this combines the hot and cold drilling costs that JDM prints separately.
     print(f"Total Charge Drilling Cost      = {(results.charge_drill_prod + results.charge_drill_inj) / 1e6:6.2f} M$")
     print(f"Charge production pump cost     = {results.charge_prod_duty[1] / 1e6:6.2f} M$")
     print(f"Charge injection pump cost      = {results.charge_inj_duty[1] / 1e6:6.2f} M$")
@@ -226,6 +244,10 @@ def print_report(results):
 
     print("SURFACE COST RESULTS\n")
     print(f"Solar field cost                = {csp.total_cost / 1e6:6.2f} M$")
+    print(f"Mirror cost                     = {csp.mirror_cost / 1e6:6.2f} M$")
+    print(f"Mirror CAPEX intensity          = {mirror_capex_per_mwh_th:6.2f} $/MWh-th")
+    print(f"Mirror levelized CAPEX only     = {mirror_levelized_per_mwh_th:6.2f} $/MWh-th")
+    print("  Basis: final-year solar heat generated (MWh-th/yr).")
     print(f"Low-temp. power cycle cost      = {cycle.total_cost / 1e6:6.2f} M$\n")
     print(f"Surface capital cost            = {econ.surface_capital_cost / 1e6:6.2f} M$")
     print(f"Surface O&M cost                = {econ.OnM_surface / 1e6:6.2f} M$\n")
