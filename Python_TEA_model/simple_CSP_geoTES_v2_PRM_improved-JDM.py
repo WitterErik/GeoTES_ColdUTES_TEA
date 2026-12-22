@@ -74,7 +74,7 @@ def main() -> None:
     ensure_output_folder(output_dir)
 
     location = "Antelope Hills CA"
-    nY = 1
+    nY = 3
     dT = 1.0
 
     phase1, phase2, phase3, op_hour1, op_hour2, op_hour3 = build_operating_hours()
@@ -118,8 +118,6 @@ def main() -> None:
     LTPC_foff = project_root / "data" / "example_off_design.xlsx"
     LTPC_cost = {"power_block": 750.0, "HX": 250.0}
     LTPC = thermo_cycle_class(LTPC_type, LTPC_design, str(LTPC_foff), LTPC_cost, nY)
-
-    reversible_wells = False
     
     # This is code from Cold-UTES that will be used to replace the pump calculations
     # Cold UTES
@@ -360,7 +358,7 @@ def main() -> None:
     GeoTES.subsurfacePump.W0 = GeoTES.subsurfacePump.calculate_pumping_power(np.float64(GeoTES.subsurfacePump.fluids.mdot0) , 
                                                                              np.float64(GeoTES.hotWell.fluids.rho0), 
                                                                              GeoTES.subsurfacePump.dp0)
-    GeoTES.subsurfacePump.W0 = GeoTES.subsurfacePump.W0 * GeoTES.Nwell_hot
+    GeoTES.subsurfacePump.W0 = GeoTES.subsurfacePump.W0 * GeoTES.Nwell_hot / 1e3 # in kW
     GeoTES.subsurfacePump.calculate_pump_cost()
     GeoTES.total_pump_cost = GeoTES.subsurfacePump.totalCost
         
@@ -387,7 +385,7 @@ def main() -> None:
     GeoTES.subsurfacePump.W = GeoTES.subsurfacePump.calculate_pumping_power(GeoTES.subsurfacePump.fluids.mdot , 
                                                                              GeoTES.hotWell.fluids.rho, 
                                                                              GeoTES.subsurfacePump.dp)
-    GeoTES.subsurfacePump.W = GeoTES.subsurfacePump.W * GeoTES.Nwell_hot
+    GeoTES.subsurfacePump.W = GeoTES.subsurfacePump.W * GeoTES.Nwell_hot / 1e3 # to kW
     
     GeoTES.total_well_cost = GeoTES.hotWell.drilling_cost + GeoTES.cldWell.drilling_cost
     
@@ -450,8 +448,8 @@ def main() -> None:
 
     econ.surface_capital_cost = CSP.total_cost + LTPC.total_cost
     econ.OnM_surface = econ.OnM * econ.surface_capital_cost
-    econ.Ein = Energy_charge_prod 
-    econ.Eout = LTPC.Wout_tot - Energy_discharge_prod - discharge_air_fan
+    econ.Ein = Energy_charge_prod / 1e6
+    econ.Eout = LTPC.Wout_tot - Energy_discharge_prod/1e6 - discharge_air_fan
     econ.calc_fcr()
     econ.calc_levelized_cost("E")
 
@@ -477,7 +475,7 @@ def main() -> None:
         np.sum(Ccap[:10]) * econ.FCR * 1e6 * (1.0 - econ.ITC) + econ.OnM_subsurface
     ) / (econ.Eout * GeoTES.energy_out_tot / LTPC.Qin_tot) / 1e6
 
-    net_elec = LTPC.Wout_tot - Energy_discharge_prod - discharge_air_fan
+    net_elec = LTPC.Wout_tot - Energy_discharge_prod/1e6 - discharge_air_fan
     cap_fac = 100.0 * 1000.0 * net_elec / (
         LTPC.Wout0
         - GeoTES.subsurfacePump.W0 / 1e3
