@@ -315,10 +315,16 @@ def main() -> None:
     from components.pumping_class import Pump
     GeoTES.subsurfacePump = Pump(**GeoTES_pump)
     
-    GeoTES.hotWell.fluids.name = 'water'
-    GeoTES.hotWell.fluids.get_props(i=-1, T = GeoTES.Thot, q = 0)
+    GeoTES_fluid = {
+        "name": 'water',
+        'nY':nY,
+        }
     
-    GeoTES.cldWell.fluids.name = 'water'
+    from components.fluid_stream import FluidStream
+    GeoTES.hotWell.fluids = FluidStream(**GeoTES_fluid)
+    GeoTES.cldWell.fluids = FluidStream(**GeoTES_fluid)
+    
+    GeoTES.hotWell.fluids.get_props(i=-1, T = GeoTES.Thot, q = 0)
     GeoTES.cldWell.fluids.get_props(i=-1, T = GeoTES.Tcld, P = GeoTES.hotWell.fluids.P0)
     
     finance = {
@@ -512,9 +518,9 @@ def main() -> None:
     GeoTES.total_pump_cost = GeoTES.subsurfacePump.totalCost
         
     # Calculate well fluid properties at every hour of the year
-    allhours = np.ones(8760,dtype=bool)
-    GeoTES.hotWell.fluids.get_props(i=allhours, T = np.full(8760,GeoTES.Thot), q = np.full(8760,0))
-    GeoTES.cldWell.fluids.get_props(i=allhours, T = np.full(8760,GeoTES.Tcld), P = np.full(8760,GeoTES.hotWell.fluids.P0))
+    allhours = np.ones(nY*8760,dtype=bool)
+    GeoTES.hotWell.fluids.get_props(i=allhours, T = np.full(nY*8760,GeoTES.Thot), q = np.full(nY*8760,0))
+    GeoTES.cldWell.fluids.get_props(i=allhours, T = np.full(nY*8760,GeoTES.Tcld), P = np.full(nY*8760,GeoTES.hotWell.fluids.P0))
     
     
     # Calculate the pump power for every hour of the year
@@ -568,8 +574,11 @@ def main() -> None:
 
     discharge_air_fan = discharging_hours * LTPC.fan0 * LTPC.Wout0 / 1e3
     
-    Energy_charge_prod = np.sum(GeoTES.subsurfacePump.W[GeoTES.Q[last_year_slice]>0])
-    Energy_discharge_prod = np.sum(GeoTES.subsurfacePump.W[GeoTES.Q[last_year_slice]<0])
+    Ql = GeoTES.Q[last_year_slice]
+    Wl = GeoTES.subsurfacePump.W[last_year_slice]
+    
+    Energy_charge_prod = np.sum(Wl[Ql>0])
+    Energy_discharge_prod = np.sum(Wl[Ql<0])
 
     
     geoTES_max_hours = GeoTES.energy_capacity * 1000.0 / (LTPC.Wout0 / LTPC.eff0)
