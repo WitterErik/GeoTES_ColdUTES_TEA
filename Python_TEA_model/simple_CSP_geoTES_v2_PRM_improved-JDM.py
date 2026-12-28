@@ -663,7 +663,7 @@ def main() -> None:
     print(f"Approx. electricity from max. hours       = {geoTES_max_elec[0]:6.2f} GWh-e\n")
     print(f"Net annual change in geoTES capacity      = {GeoTES.net_energy:6.2f} GWh-th")
     print(f"Equivalent hours of power delivery        = {geoTES_capacity_hours:6.2f} h")
-    print(f"Approx. electricity from space capacity   = {geoTES_capacity_elec[0]:6.2f} GWh-e\n")
+    print(f"Approx. electricity from spare capacity   = {geoTES_capacity_elec[0]:6.2f} GWh-e\n")
     print(f"Charge pump energy consumption            = {Energy_charge_prod / 1e6:6.2f} GWh-e")
     print(f"Discharge pump energy consumption         = {Energy_discharge_prod / 1e6:6.2f} GWh-e")
     print(f"Net electricity generated                 = {net_elec:6.2f} GWh-e")

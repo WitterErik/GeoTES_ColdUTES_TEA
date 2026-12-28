@@ -1,8 +1,9 @@
 """Construct and initialize the model's major component objects."""
-
+from pathlib import Path
+import sys
 from types import SimpleNamespace
 
-import user_inputs
+import CSP_GeoTES_user_inputs as user_inputs
 import initialization
 
 from economics_class_update import economics_class
@@ -10,7 +11,27 @@ from fluid_class_update import calc_fluid_props
 from geoTES_class_update import geoTES_class
 from solar_class_update import solar_class
 from thermo_cycle_class_update import thermo_cycle_class
-from utes_adapter import UTESAdapter
+#from utes_adapter import UTESAdapter
+
+# Add in Cold UTES Code
+# Resolve the path to the 'Cold UTES' directory
+# This is temporary: but in the meantime each user will have to 
+# manually specify the path from this directory to the one that contains
+# the Cold-UTES code
+# For JDM
+target_dir = Path(__file__).resolve().parents[3] / "FY25_Data_Center_Cooling/FY25_DMA_Initiative_Cold_UTES/TEA Codes/"
+
+# For RB
+#target_dir = Path(__file__).resolve().parents[2] / "FY25_DMA_Initiative_Cold_UTES" / "TEA Codes"
+
+sys.path.insert(0, str(target_dir))
+
+# Now import the file normally (without .py)
+from components.UTES_class import UTES
+from components.piping_class import Pipes
+from components.pumping_class import Pump
+from components.fluid_stream import FluidStream
+
 
 
 def initialize_plant():
@@ -20,7 +41,7 @@ def initialize_plant():
 
     csp_specs = dict(user_inputs.csp_specs)
     ltpc_design = dict(user_inputs.ltpc_design)
-    settings = dict(user_inputs.gtes_settings)
+    settings = dict(user_inputs.GeoTES_definitions)
 
     scenario_name = str(user_inputs.system.get("plant_scenario", "baseline")).lower()
     if scenario_name != "baseline":
@@ -32,6 +53,14 @@ def initialize_plant():
         scenario = user_inputs.plant_scenarios[scenario_name]
         ltpc_design["Wout"] = float(scenario["power_mw_e"])
         settings["Qmax"] = float(scenario["Qmax"])
+        if "flowrate_per_well_hot" in scenario:
+            user_inputs.GeoTES_definitions["flowrate_per_well_hot"] = float(scenario["flowrate_per_well_hot"])
+        if "flowrate_per_well_cld" in scenario:
+            user_inputs.GeoTES_definitions["flowrate_per_well_cld"] = float(scenario["flowrate_per_well_cld"])
+        if "fix_well_ratio" in scenario:
+            user_inputs.GeoTES_definitions["fix_well_ratio"] = float(scenario["fix_well_ratio"])
+        if "solar_multiple" in scenario:
+            csp_specs["solar_multiple"] = float(scenario["solar_multiple"])
 
     csp = solar_class(
         location,
@@ -63,7 +92,22 @@ def initialize_plant():
         user_inputs.ltpc_costs,
         n_years,
     )
-
+    
+    # Create UTES class
+    geotes = UTES(**user_inputs.GeoTES_definitions)
+    geotes.hotWell = Pipes(**user_inputs.UTES_pipe)
+    geotes.cldWell = Pipes(**user_inputs.UTES_pipe)
+    
+    geotes.subsurfacePump = Pump(**user_inputs.GeoTES_pump)
+   
+    geotes.hotWell.fluids = FluidStream(**user_inputs.GeoTES_fluid)
+    geotes.cldWell.fluids = FluidStream(**user_inputs.GeoTES_fluid)
+    
+    geotes.hotWell.fluids.get_props(i=-1, T = geotes.Thot, q = 0)
+    geotes.cldWell.fluids.get_props(i=-1, T = geotes.Tcld, P = geotes.hotWell.fluids.P0)
+    
+    
+    '''
     if settings["mode"] == "continuous" and settings.get("backend", "updated") == "utes":
         geotes = UTESAdapter(
             settings["recovery"],
@@ -95,12 +139,12 @@ def initialize_plant():
         geotes.discharge_production,
         geotes.discharge_injection,
     ) = initialization.initialize_gtes_states()
-
+    
     geotes.charge_production = calc_fluid_props(geotes.charge_production, "pT")
     geotes.charge_injection = calc_fluid_props(geotes.charge_injection, "pT")
     geotes.discharge_production = calc_fluid_props(geotes.discharge_production, "qT")
     geotes.discharge_injection = calc_fluid_props(geotes.discharge_injection, "pT")
-
+    '''
     economics = economics_class(user_inputs.finance)
 
     return SimpleNamespace(

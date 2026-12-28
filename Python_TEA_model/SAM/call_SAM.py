@@ -29,6 +29,12 @@ def call_SAM(CSP, PC):
     else:
         SM = float(CSP.solar_multiple)
         fac = 1.0
+        
+    if PC.Qin0 < 50:
+        fac2 = PC.Qin0 / 50
+        PC.Qin0 = 50
+    else:
+        fac2 = 1
 
     ssccall('load')
     ssccall('module_exec_set_print', 0)
@@ -490,19 +496,20 @@ def call_SAM(CSP, PC):
 
     out = SimpleNamespace()
     out.field_optical_eff = ssccall('data_get_array', data, 'EqOpteff')
-    out.field_thermal_power = fac * ssccall('data_get_array', data, 'q_dot_htf_sf_out')
+    out.field_thermal_power = fac * fac2 * ssccall('data_get_array', data, 'q_dot_htf_sf_out')
     out.field_Tinlet = ssccall('data_get_array', data, 'T_field_cold_in')
     out.field_Toutlet = ssccall('data_get_array', data, 'T_field_hot_out')
-    out.field_mdot = fac * ssccall('data_get_array', data, 'm_dot_field_delivered')
+    out.field_mdot = fac * fac2 * ssccall('data_get_array', data, 'm_dot_field_delivered') 
     out.field_elec_parasitics = (
-        fac * ssccall('data_get_array', data, 'W_dot_sca_track')
-        + fac * ssccall('data_get_array', data, 'W_dot_field_pump')
+        fac * fac2 * ssccall('data_get_array', data, 'W_dot_sca_track') 
+        + fac * fac2 * ssccall('data_get_array', data, 'W_dot_field_pump') 
     )
     out.actual_SM = SM
+    PC.Qin0 = PC.Qin0 * fac2
     out.DNI = ssccall('data_get_array', data, 'beam')
     out.Tamb = ssccall('data_get_array', data, 'twet')
 
-    out.mirror_area = fac * nSCA * aperture_SCA * nloops
+    out.mirror_area = fac * fac2 * nSCA * aperture_SCA * nloops 
     out.land_area = out.mirror_area * CSP.land_mult
     out.nominal_eff = loop_optical_eff
     valid_efficiency = out.field_optical_eff[out.field_optical_eff > 0]

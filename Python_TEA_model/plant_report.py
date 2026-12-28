@@ -11,46 +11,30 @@ import numpy as np
 from openpyxl import Workbook
 from openpyxl.styles import Alignment, Font
 
-import user_inputs
+import CSP_GeoTES_user_inputs as user_inputs
 
 
-def export_figures(results, qload_hourly, output_dir):
+def export_figures(plant, output_dir):
     """Save economic, storage, and dispatch figures for the completed run."""
     output_dir = Path(output_dir)
     output_dir.mkdir(parents=True, exist_ok=True)
 
-    plant = results.plant
-    csp, cycle, geotes, econ = (
+    csp, cycle, geotes,  qload_hourly, capital_costs, lcoe_contributions = (
         plant.csp,
         plant.power_cycle,
         plant.geotes,
-        plant.economics,
+        plant.qload,
+        plant.Ccap,
+        plant.LCOE_dist,
     )
-    capital_costs = np.array([
-        results.exploration_cost,
-        results.permitting_cost,
-        results.charge_drill_prod + results.charge_drill_inj,
-        results.charge_prod_duty[1],
-        results.charge_inj_duty[1],
-        results.charge_flowline,
-        results.discharge_drill_prod + results.discharge_drill_inj,
-        results.discharge_prod_duty[1],
-        results.discharge_inj_duty[1],
-        results.discharge_flowline,
-        csp.total_cost,
-        cycle.total_cost,
-    ]) / 1e6
+
     capital_labels = [
         "Exploration",
         "Permitting",
-        "Charge drilling",
-        "Charge production pumps",
-        "Charge injection pump",
-        "Charge flow line",
-        "Discharge drilling",
-        "Discharge production pumps",
-        "Discharge injection pump",
-        "Discharge flow line",
+        "Hot well drilling",
+        "Cold well drilling",
+        "Subsurface pumps",
+        "Flow line",
         "CSP",
         "Low-temp. power cycle",
     ]
@@ -65,10 +49,7 @@ def export_figures(results, qload_hourly, output_dir):
     fig.savefig(output_dir / "capital_cost.png", dpi=300)
     plt.close(fig)
 
-    lcoe_contributions = np.concatenate((
-        capital_costs * econ.FCR,
-        np.array([econ.OnM_subsurface, econ.OnM_surface]) / 1e6,
-    )) / econ.Eout
+
     lcoe_labels = capital_labels + ["Subsurface O&M", "Surface O&M"]
     fig, ax = plt.subplots(figsize=(14, 6))
     ax.bar(np.arange(len(lcoe_contributions)), lcoe_contributions)
@@ -80,10 +61,9 @@ def export_figures(results, qload_hourly, output_dir):
     fig.savefig(output_dir / "LCOE.png", dpi=300)
     plt.close(fig)
 
-    year_start, year_end = results.year_start, results.year_end
-    year_hours = np.arange(year_end - year_start)
+    year_hours = np.arange(8760)
     fig, ax = plt.subplots(figsize=(14, 6))
-    ax.plot(year_hours, geotes.energy[year_start:year_end] / 1000)
+    ax.plot(year_hours, geotes.E[-8760:] / 1000)
     ax.set_xlim(0, len(year_hours))
     ax.set_title("Energy in geoTES")
     ax.set_xlabel("Hour of the year")
@@ -93,14 +73,15 @@ def export_figures(results, qload_hourly, output_dir):
     plt.close(fig)
 
     def save_dispatch_window(filename, title, first_day, last_day):
-        start = year_start + 24 * first_day
-        end = min(year_start + 24 * last_day, year_end)
+        start = 24 * first_day
+        end = 24 * last_day
         hours = np.arange(end - start)
         fig, ax = plt.subplots(figsize=(14, 6))
-        ax.plot(hours, csp.power[start:end], label="Solar heat")
-        ax.plot(hours, geotes.power[start:end], label="Heat to geoTES")
-        ax.plot(hours, cycle.Qin[start:end], label="Heat to power cycle")
-        ax.plot(hours, qload_hourly[start:end], label="Heat delivered to load")
+        ax.plot(hours, csp.power[-8760:][start:end], label="Solar heat")
+        ax.plot(hours, geotes.Q[-8760:][start:end], label="Heat to geoTES")
+        ax.plot(hours, cycle.Qin[-8760:][start:end], label="Heat to power cycle")
+        if str(user_inputs.system.get("dispatch_profile")) == "thermal_load":
+            ax.plot(hours, qload_hourly[-8760:][start:end], label="Heat delivered to load")
         ax.set_title(title)
         ax.set_xlabel("Hour")
         ax.set_ylabel("Heat, MWh-th")
@@ -126,13 +107,12 @@ def export_figures(results, qload_hourly, output_dir):
     ]
 
 
-def print_report(results):
+def print_report(plant):
     """Print the detailed comparison report from calculated model results."""
-    plant = results.plant
     csp, cycle, geotes, econ = plant.csp, plant.power_cycle, plant.geotes, plant.economics
-    year_start, year_end = results.year_start, results.year_end
-    power_final_year = geotes.power[year_start:year_end]
-    positive_wout = cycle.Wout[year_start:year_end]
+    # Grab final year
+    power_final_year = geotes.Q[-8760:]
+    positive_wout = cycle.Wout[-8760:]
     positive_wout = positive_wout[positive_wout > 0]
 
     # Mirror cost intensity metrics for external cost-basis comparisons.
@@ -150,57 +130,46 @@ def print_report(results):
     print(f"Average power cycle output                = {np.mean(positive_wout) if positive_wout.size else 0.0:6.2f} MW-e")
     print(f"Max. thermal power into subsurface        = {np.max(power_final_year):6.2f} MW-th")
     print(f"Max. thermal power out of subsurface      = {-np.min(power_final_year):6.2f} MW-th")
-    print(f"Charge production pump power              = {results.charge_prod_duty[0] / 1e3:6.2f} MW-e")
-    print(f"Charge injection pump power               = {results.charge_inj_duty[0] / 1e3:6.2f} MW-e")
-    print(f"Discharge production pump power           = {results.discharge_prod_duty[0] / 1e3:6.2f} MW-e")
-    print(f"Discharge injection pump power            = {results.discharge_inj_duty[0] / 1e3:6.2f} MW-e")
-
+    print(f"Subsurface pump power                     = {geotes.subsurfacePump.W0/1e6:6.2f} MW-e")
+    
     print("\nANNUAL ENERGY OUTPUTS\n")
     print(f"Available solar heat                      = {csp.available_solar_heat:6.2f} GWh-th")
     print(f"Solar heat generated                      = {csp.solar_thermal_generated:6.2f} GWh-th")
     print(f"Dumped solar heat                         = {csp.total_dumped:6.2f} GWh-th\n")
     print(f"Heat delivered to low-temp. cycle         = {cycle.Qin_tot:6.2f} GWh-th")
     print(f"Electricity generated by low-temp. cycle  = {cycle.Wout_tot:6.2f} GWh-e")
-    print(f"Discharge condenser fan parasitic         = {results.discharge_air_fan:6.2f} GWh-e\n")
+    print(f"Discharge condenser fan parasitic         = {cycle.fan_tot:6.2f} GWh-e\n")
     print(f"Heat delivered to thermal load            = {econ.Qout:6.2f} GWh-th")
     load_capacity_factor = (
-        100 * econ.Qout * 1000.0 / (results.qload * 8760)
-        if results.qload else 0.0
+        100 * econ.Qout * 1000.0 / (plant.qload * 8760)
+        if plant.qload else 0.0
     )
     print(f"Thermal load capacity factor              = {load_capacity_factor:6.2f} %\n")
     print(f"Heat delivered to geoTES                  = {geotes.energy_in_tot:6.2f} GWh-th")
     print(f"Heat extracted from geoTES                = {geotes.energy_out_tot:6.2f} GWh-th")
     print(f"Max. energy stored in geoTES              = {geotes.energy_capacity:6.2f} GWh-th")
-    print(f"Max. hours of power delivery              = {results.geotes_max_hours:6.2f} h")
-    print(f"Approx. electricity from max. hours       = {results.geotes_max_elec:6.2f} GWh-e\n")
+    print(f"Max. hours of power delivery              = {geotes.max_hours:6.2f} h")
+    print(f"Approx. electricity from max. hours       = {plant.max_elec:6.2f} GWh-e\n")
     print(f"Net annual change in geoTES capacity      = {geotes.net_energy:6.2f} GWh-th")
-    print(f"Equivalent hours of power delivery        = {results.geotes_capacity_hours:6.2f} h")
-    print(f"Approx. electricity from space capacity   = {results.geotes_capacity_elec:6.2f} GWh-e\n")
-    if hasattr(results, "charge_pump_energy"):
-        charge_pump_consumption = results.charge_pump_energy / 1e6
-    else:
-        charge_pump_consumption = results.charging_hours * results.charge_prod_duty[0] / 1e6
-    if hasattr(results, "discharge_pump_energy"):
-        discharge_pump_consumption = results.discharge_pump_energy / 1e6
-    else:
-        discharge_pump_consumption = results.discharging_hours * results.discharge_prod_duty[0] / 1e6
-    print(f"Charge production pump consumption        = {charge_pump_consumption:6.2f} GWh-e")
-    print(f"Charge injection pump consumption         = {0.0:6.2f} GWh-e")
-    print(f"Discharge production pump consumption     = {discharge_pump_consumption:6.2f} GWh-e")
-    print(f"Discharge injection pump consumption      = {0.0:6.2f} GWh-e\n")
-    print(f"Net electricity generated                 = {results.net_electricity:6.2f} GWh-e")
-    print(f"Capacity factor                           = {results.capacity_factor:6.2f} %\n")
-    print(f"Number of charging production wells       = {geotes.charge_prod_Nwell:6.2f}")
-    print(f"Number of charging injection wells        = {geotes.charge_inj_Nwell:6.2f}")
-    print(f"Number of discharging production wells    = {geotes.discharge_prod_Nwell:6.2f}")
-    print(f"Number of discharging injection wells     = {geotes.discharge_inj_Nwell:6.2f}")
+    print(f"Equivalent hours of power delivery        = {plant.capacity_hours:6.2f} h")
+    print(f"Approx. electricity from spare capacity   = {plant.capacity_elec:6.2f} GWh-e\n")
+    
+    print(f"Charge pump energy consumption            = {geotes.subsurfacePump.Wtot_charge/1e3:6.2f} GWh-e")
+    print(f"Discharge pump energy consumption         = {geotes.subsurfacePump.Wtot_discharge/1e3:6.2f} GWh-e")
+    print(f"Net electricity generated                 = {plant.net_elec:6.2f} GWh-e")
+    print(f"Capacity factor                           = {plant.capacity_factor:6.2f} %\n")
+    print(f"Number of hot wells                       = {geotes.Nwell_hot:6.2f}")
+    print(f"Number of cold wells                      = {geotes.Nwell_cld:6.2f}")
+    
+    # Come back to this
+    '''
     if geotes.well_pattern_enabled:
         print(f"Production wells per pattern              = {geotes.well_pattern_prod:6.0f}")
         print(f"Injection wells per pattern               = {geotes.well_pattern_prod * geotes.well_pattern_inj_per_prod:6.0f}")
         print(f"Number of well patterns (shared field)    = {getattr(geotes, 'charge_patterns', 0):6.0f}\n")
     else:
         print("Well-pattern sizing                       = Disabled (direct sizing)\n")
-
+    '''
     square_meters_per_acre = 4046.8564224
     solar_acres = csp.land_area / square_meters_per_acre
     print("\nAREA ESTIMATES AND ASSUMPTIONS\n")
@@ -214,32 +183,28 @@ def print_report(results):
         print(f"GeoTES subsurface footprint estimate      = {geotes_acres:6.2f} acres")
     else:
         print("GeoTES subsurface footprint estimate      = N/A (requires positive thickness)")
-    temperature_difference = abs(geotes.charge_injection.T - geotes.charge_production.T)
+    temperature_difference = abs(geotes.Thot - geotes.Tcld)
     print(f"  Footprint = reservoir bulk volume / thickness ({geotes.thickness:g} m), converted to acres.")
     print("  Volume uses final-year maximum stored energy and rock sensible heat:")
     print("  V = E_max / [rho_rock x cp_rock x (1 - porosity) x temperature difference].")
-    print(f"  rho_rock = {geotes.rho:g} kg/m3; cp_rock = {geotes.cp:g} J/(kg K);")
-    print(f"  porosity = {geotes.void:g}; temperature difference = {temperature_difference:g} C.")
+    print(f"  rho_rock = {geotes.rho_s:g} kg/m3; cp_rock = {geotes.cs:g} J/(kg K);")
+    print(f"  porosity = {geotes.porosity:g}; temperature difference = {temperature_difference:g} C.")
     print("  Assumes uniform use of the full thickness and temperature range;")
     print("  excludes pore-water heat capacity, thermal sweep and well-spacing constraints.")
     print("  GeoTES acreage is not surface land required for wells or infrastructure.")
     print("  Solar and GeoTES areas are not added; their footprints may overlap.\n")
 
     print("\nSUBSURFACE COST RESULTS\n")
-    print(f"Total Exploration Cost          = {results.exploration_cost / 1e6:6.2f} M$")
-    print(f"Permitting cost                 = {results.permitting_cost / 1e6:6.2f} M$\n")
+    print(f"Total Exploration Cost          = {geotes.total_exploration_cost / 1e6:6.2f} M$")
+    print(f"Permitting cost                 = {geotes.field_permitting / 1e6:6.2f} M$\n")
     # For UTES, this combines the hot and cold drilling costs that JDM prints separately.
-    print(f"Total Charge Drilling Cost      = {(results.charge_drill_prod + results.charge_drill_inj) / 1e6:6.2f} M$")
-    print(f"Charge production pump cost     = {results.charge_prod_duty[1] / 1e6:6.2f} M$")
-    print(f"Charge injection pump cost      = {results.charge_inj_duty[1] / 1e6:6.2f} M$")
-    print(f"Charge flow line cost           = {results.charge_flowline / 1e6:6.2f} M$\n")
-    print(f"Total Discharge Drilling Cost   = {(results.discharge_drill_prod + results.discharge_drill_inj) / 1e6:6.2f} M$")
-    print(f"Discharge production pump cost  = {results.discharge_prod_duty[1] / 1e6:6.2f} M$")
-    print(f"Discharge injection pump cost   = {results.discharge_inj_duty[1] / 1e6:6.2f} M$")
-    print(f"Discharge flow line cost        = {results.discharge_flowline / 1e6:6.2f} M$\n")
-    print(f"Subsurface Capital Cost         = {results.subsurface_capital / 1e6:6.2f} M$")
-    print(f"Subsurface O&M Cost             = {results.subsurface_om / 1e6:6.2f} M$")
-    storage_capital = results.subsurface_capital / (geotes.energy_capacity * 1e6) if geotes.energy_capacity else 0.0
+    print(f"Total Hot Well Drilling Cost    = {geotes.hotWell.drilling_cost/1e6:6.2f} M$")
+    print(f"Total Cold Well Drilling Cost   = {geotes.cldWell.drilling_cost/1e6:6.2f} M$")
+    print(f"Total pump cost                 = {geotes.total_pump_cost/1e6:6.2f} M$")
+    print(f"Charge flow line cost           = {geotes.Charge_FlowLineCost/1e6:6.2f} M$\n")
+    print(f"Subsurface Capital Cost         = {geotes.total_UTES_cost/1e6:6.2f} M$")
+    print(f"Subsurface O&M Cost             = {geotes.total_UTES_OM/1e6:6.2f} M$")
+    storage_capital = geotes.total_UTES_cost / (geotes.energy_capacity * 1e6) if geotes.energy_capacity else 0.0
     print(f"Capital cost of storage         = {storage_capital:6.2f} $/kWh-th\n")
 
     print("SURFACE COST RESULTS\n")
@@ -252,23 +217,34 @@ def print_report(results):
     print(f"Surface capital cost            = {econ.surface_capital_cost / 1e6:6.2f} M$")
     print(f"Surface O&M cost                = {econ.OnM_surface / 1e6:6.2f} M$\n")
 
+    print("FINANCIAL RESULTS\n")
+    print(f"Fixed Charge Rate              = {econ.FCR:6.2f} ")
+    print(f"Capital Recovery Factor        = {econ.CRF:6.2f} ")
+    
+
     print("TOTAL COST RESULTS\n")
     print(f"Total capital cost              = {econ.total_capital_cost / 1e6:6.2f} M$")
+    print(f"Annual capital cost             = {econ.annual_capex / 1e6:6.2f} M$")
+    print(f"Total annual cost (inc. O&M)    = {econ.annual_total / 1e6:6.2f} M$")
     print(f"LCOE                            = {econ.LCOE:6.3f} $/kWh-e")
     print(f"LCOH                            = {econ.LCOH:6.3f} $/kWh-th")
-    print(f"GeoTES contribution to LCOE     = {results.geotes_lcoe:6.3f} $/kWh-e\n")
+    print(f"GeoTES contribution to LCOE     = {geotes.LCOE:6.3f} $/kWh-e\n")
     print(f"Cost results including an investment tax credit of {100 * econ.ITC:4.2f}%")
     print(f"Total capital cost (ITC)        = {econ.total_capital_cost_ITC / 1e6:6.2f} M$")
+    print(f"Annual capital cost (ITC)       = {econ.annual_capex_ITC / 1e6:6.2f} M$")
+    print(f"Total annual cost (inc. O&M) (ITC) = {econ.annual_total_ITC / 1e6:6.2f} M$")
+    
     print(f"LCOE (ITC)                      = {econ.LCOE_ITC:6.3f} $/kWh-e")
     print(f"LCOH (ITC)                      = {econ.LCOH_ITC:6.3f} $/kWh-th")
-    print(f"GeoTES contribution to LCOE (ITC) = {results.geotes_lcoe_itc:6.3f} $/kWh-e\n")
+    print(f"GeoTES contribution to LCOE (ITC) = {geotes.LCOE_ITC:6.3f} $/kWh-e\n")
 
 
-def export_report(results, output_dir):
+def export_report(plant, output_dir):
     """Save the console report and model inputs to a timestamped Excel workbook."""
+    # Print main outputs
     report_buffer = io.StringIO()
     with redirect_stdout(report_buffer):
-        print_report(results)
+        print_report(plant)
 
     workbook = Workbook()
     report_sheet = workbook.active
@@ -278,6 +254,7 @@ def export_report(results, output_dir):
         cell = report_sheet.cell(row=report_sheet.max_row + 1, column=1, value=line)
         cell.alignment = Alignment(vertical="top", wrap_text=True)
 
+    # Print main inputs
     input_sheet = workbook.create_sheet("Run Inputs")
     input_sheet.append(["Section", "Parameter", "Value"])
     for cell in input_sheet[1]:
@@ -285,9 +262,9 @@ def export_report(results, output_dir):
 
     input_sections = (
         "system", "phases", "operating_hours", "csp_specs", "csp_costs",
-        "ltpc_type", "ltpc_design", "ltpc_costs", "gtes_settings", "qload",
-        "reversible_wells", "gtes_flowrate", "gtes_props", "finance",
-        "finance_baseline_offsets", "exploration_specs", "engineering",
+        "ltpc_type", "ltpc_design", "ltpc_costs", "GeoTES_definitions", 
+        "GeoTES_pump", "finance",
+        "exploration_specs", "engineering",
     )
     for section_name in input_sections:
         section_value = getattr(user_inputs, section_name)
@@ -306,6 +283,27 @@ def export_report(results, output_dir):
     input_sheet.column_dimensions["A"].width = 26
     input_sheet.column_dimensions["B"].width = 30
     input_sheet.column_dimensions["C"].width = 70
+
+    # Print economic outputs
+    output_sheet = workbook.create_sheet("Economic outputs")
+    output_sheet.append(["Parameter", "Value"])
+    for cell in input_sheet[1]:
+        cell.font = Font(bold=True)
+
+ 
+    section_value = plant.economics.outputs
+    if isinstance(section_value, dict):
+        for parameter, value in section_value.items():
+            output_sheet.append(
+                [parameter, float(value)]
+            )
+
+
+    output_sheet.freeze_panes = "A2"
+    output_sheet.auto_filter.ref = output_sheet.dimensions
+    output_sheet.column_dimensions["A"].width = 26
+    output_sheet.column_dimensions["B"].width = 30
+    
 
     output_path = Path(output_dir) / (
         f"GeoTES_TEA_report_{datetime.now():%Y%m%d_%H%M%S}.xlsx"

@@ -1,5 +1,5 @@
 # initialization file for variables
-import user_inputs
+import CSP_GeoTES_user_inputs as user_inputs
 import sys
 from fluid_class_update import fluid_class
 

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import numpy as np
 
-import user_inputs
+import CSP_GeoTES_user_inputs as user_inputs
 
 try:
     import CoolProp.CoolProp as CP

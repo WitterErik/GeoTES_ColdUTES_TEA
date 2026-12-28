@@ -3,7 +3,7 @@
 import numpy as np
 from types import SimpleNamespace
 
-import user_inputs
+import CSP_GeoTES_user_inputs as user_inputs
 import initialization
 
 initialization.setup_environmental_paths()
@@ -12,14 +12,17 @@ from DrillingCostUpdated import DrillingCostUpdated
 from ExplorationCost import ExplorationCost
 from InjectionPumpingCost import InjectionPumpingCost
 from ProductionPumpingCost import ProductionPumpingCost
-from utes_adapter import UTESAdapter
+#from utes_adapter import UTESAdapter
 
 
-def _production_pump(geotes, state, n_wells):
+def _production_pump(geotes, flowrate, rho, n_wells):
     """Return production-pump estimator, duty/cost tuple, and maintenance cost."""
-    flowrate = geotes.flowrate_per_well_prod * state.rho / 1000.0
+    flowrate = flowrate * rho / 1000.0
+    
+    # Calculate productivity index
+    PI = (flowrate * 7936.6416) / (geotes.reservoir_dp0 * 0.00014504)   # convert SI units to lb/hr-psi
     pump = ProductionPumpingCost(
-        geotes.Tinit, flowrate, n_wells, 6370, geotes.depth,
+        geotes.Tcld, flowrate, n_wells, PI, geotes.depth,
         geotes.thickness, "Small", "Lineshaft", "Liner", 1.553,
     )
     prod_head = pump.head_prod_top()
@@ -47,37 +50,378 @@ def _injection_pump(geotes, state, production_flowrate, injection_temperature, m
     pump_cost = pump.pump_cost(pump_power)
     return pump, pump.total_pump_duty_cost(pump_power, pump_cost)
 
-
-def calculate_costs(plant, qload_hourly):
+def evaluate_energy_balances(plant, qload_hourly):
     """Calculate annual metrics and return costs and reporting values."""
     csp = plant.csp
-    cycle = plant.power_cycle
+    LTPC = plant.power_cycle
     geotes = plant.geotes
-    econ = plant.economics
-    n_years = plant.n_years
-    qload = (
+    nY = plant.n_years
+    plant.qload = (
         0.0
         if str(user_inputs.system.get("dispatch_profile", "thermal_load")).lower() == "jdm"
         else float(user_inputs.qload)
     )
 
     print("📈 Processing annual energy balances...")
-    geotes.geoTES_size()
-    geotes.geoTES_well_flows()
+    geotes.calc_size()
+    geotes.calc_well_flows()
+    geotes.calc_Nwell()
+    geotes.calc_annual_energy()
+    
     csp.CSP_annual_energy()
-    cycle.PC_annual_energy()
-    geotes.geoTES_annual_energy()
-    csp.calc_CSP_cost(cycle)
-    cycle.calc_PC_cost()
+    LTPC.PC_annual_energy()
+        
+    print("📈 Calculate subsurface pump power consumption...")
+    # Calculate design point pressure loss and pump power 
+    
+    # Reservoir pressure drop
+    rho_ave = np.float64(0.5 * (geotes.hotWell.fluids.rho0 + geotes.cldWell.fluids.rho0))
+    geotes.reservoir_dp0 = geotes.res_dp( np.float64(geotes.flowrate_per_well_hot) , np.float64(rho_ave))
+    
+    # Can use a GETEM approach or a custom approach
+    if geotes.subsurfacePump.cost_mode == "GETEM":
+        # This function also calculates pump cost and maintenance so that can be skipped later
+        _, _, charge_prod_duty, geotes.pump_maintenance = _production_pump(
+            geotes, geotes.flowrate_per_well_hot, geotes.hotWell.fluids.rho0, geotes.Nwell_hot
+            )
+        
+        geotes.subsurfacePump.W0 = charge_prod_duty[0] * 1e3 # Convert from kW to W
+        geotes.subsurfacePump.totalCost = charge_prod_duty[1] # Capital cost
+         
+        
+    else:
+    
+        # Hot well pressure drop
+        geotes.hotWell.calculate_pressure_drop(np.float64(geotes.flowrate_per_well_hot),
+                                                          np.float64(geotes.hotWell.fluids.rho0),
+                                                          np.float64(geotes.hotWell.fluids.mu0))
+        
+        # Cold well pressure drop
+        geotes.cldWell.calculate_pressure_drop(np.float64(geotes.flowrate_per_well_cld) ,
+                                               np.float64(geotes.cldWell.fluids.rho0) ,
+                                               np.float64(geotes.cldWell.fluids.mu0))
+        
+        # Total pressure drop
+        geotes.subsurfacePump.dp0 = (geotes.hotWell.dp + geotes.cldWell.dp + geotes.reservoir_dp0)
+        # Also have to overcome density difference
+        geotes.subsurfacePump.dp0 += (geotes.cldWell.fluids.rho0 - geotes.hotWell.fluids.rho0) * 9.81 * geotes.depth
+        
+        # calculate the pumping power & pump cost
+        geotes.subsurfacePump.fluids.mdot0 = geotes.flowrate_per_well_hot
+        geotes.subsurfacePump.W0 = geotes.subsurfacePump.calculate_pumping_power(np.float64(geotes.subsurfacePump.fluids.mdot0) , 
+                                                                                 np.float64(geotes.hotWell.fluids.rho0), 
+                                                                             geotes.subsurfacePump.dp0)
+    
+        # Total pump power
+        geotes.subsurfacePump.W0 = geotes.subsurfacePump.W0[0] * geotes.Nwell_hot # in W
+        
+        
+    # Calculate well fluid properties at every hour of the year
+    allhours = np.ones(nY*8760,dtype=bool)
+    geotes.hotWell.fluids.get_props(i=allhours, T = np.full(nY*8760,geotes.Thot), q = np.full(nY*8760,0))
+    geotes.cldWell.fluids.get_props(i=allhours, T = np.full(nY*8760,geotes.Tcld), P = np.full(nY*8760,geotes.hotWell.fluids.P0))
+    
+    
+    # Calculate the pump power for every hour of the year
+    
+    # Can use a GETEM approach or a custom approach
+    if geotes.subsurfacePump.cost_mode == "GETEM":
+        # For GETEM assume pump power varies with the cube of mass flow
+        # because these functions are not set up to take arrays currently
+        mdot_hourly = geotes.hotWell.fluids.mdot/geotes.Nwell_hot
+        
+        geotes.subsurfacePump.W = geotes.subsurfacePump.W0 * (mdot_hourly / geotes.flowrate_per_well_hot)**3
+    
+    else:
+        # Hot well pressure drop at every hour
+        geotes.hotWell.calculate_pressure_drop(geotes.hotWell.fluids.mdot/geotes.Nwell_hot,
+                                                          geotes.hotWell.fluids.rho,
+                                                          geotes.hotWell.fluids.mu)
+        
+        # Cold well pressure drop at every hour
+        geotes.cldWell.calculate_pressure_drop(geotes.cldWell.fluids.mdot/geotes.Nwell_cld ,
+                                               geotes.cldWell.fluids.rho ,
+                                               geotes.cldWell.fluids.mu)
+        
+        # Total pressure drop at every hour
+        rho_ave = 0.5 * (geotes.hotWell.fluids.rho + geotes.cldWell.fluids.rho)
+        geotes.reservoir_dp = geotes.res_dp( geotes.hotWell.fluids.mdot/geotes.Nwell_hot , rho_ave)
+        geotes.subsurfacePump.dp = (geotes.hotWell.dp + geotes.cldWell.dp + geotes.reservoir_dp)
+        geotes.subsurfacePump.dp += (geotes.cldWell.fluids.rho - geotes.hotWell.fluids.rho) * 9.81 * geotes.depth
+        
+        # Pump power at every hour
+        geotes.subsurfacePump.fluids.mdot = geotes.hotWell.fluids.mdot/geotes.Nwell_hot # Mass flow rates for each hour
+        geotes.subsurfacePump.W = geotes.subsurfacePump.calculate_pumping_power(geotes.subsurfacePump.fluids.mdot , 
+                                                                                 geotes.hotWell.fluids.rho, 
+                                                                                 geotes.subsurfacePump.dp)
+        
+        geotes.subsurfacePump.W = geotes.subsurfacePump.W * geotes.Nwell_hot # W
+        
+    # Now find the number of charging hours and the total energy consumed by the pumps
+    # Take final year
+    Ql = geotes.Q[-8760:]
+    Wl = geotes.subsurfacePump.W[-8760:] /1e6 # in MW
+    
+    geotes.charging_hours = int(np.count_nonzero(Ql > 0.0))
+    geotes.discharging_hours = int(np.count_nonzero(Ql < 0.0))
 
+    geotes.subsurfacePump.Wtot_charge = np.sum(Wl[Ql>0])
+    geotes.subsurfacePump.Wtot_discharge = np.sum(Wl[Ql<0])
+    geotes.subsurfacePump.Wtot = np.sum(Wl)
+    
+    # Total energy consumed by power cycle air cooler fan
+    LTPC.fan_tot = geotes.discharging_hours * LTPC.fan0 * LTPC.Wout0 / 1e3
+    
+    # Calculate total energy terms
+    geotes.max_hours = geotes.energy_capacity * 1000.0 / (LTPC.Wout0 / LTPC.eff0)
+    plant.max_elec = (LTPC.Wout0 - geotes.subsurfacePump.W0/1e6
+        - LTPC.fan0 * LTPC.Wout0) * geotes.max_hours / 1e3
+
+    plant.capacity_hours = geotes.net_energy * 1000.0 / (LTPC.Wout0 / LTPC.eff0)
+    plant.capacity_elec = (LTPC.Wout0 - geotes.subsurfacePump.W0/1e6
+        - LTPC.fan0 * LTPC.Wout0) * plant.capacity_hours / 1e3
+
+    # Calculate capacity factor
+    plant.net_elec = LTPC.Wout_tot - geotes.subsurfacePump.Wtot_discharge/1e3 - LTPC.fan_tot
+    plant.capacity_factor = 100.0 * 1000.0 * plant.net_elec / (
+        LTPC.Wout0 - geotes.subsurfacePump.W0 / 1e6 - LTPC.fan0 * LTPC.Wout0
+    ) / 8760.0
+    
+    return
+    
+
+
+
+def calculate_costs(plant, qload_hourly):
+    """Calculate annual metrics and return costs and reporting values."""
+    csp = plant.csp
+    LTPC = plant.power_cycle
+    geotes = plant.geotes
+    econ = plant.economics
+    
+    csp.calc_CSP_cost(LTPC)
+    LTPC.calc_PC_cost()
+    
     print("🏗️  Calculating subsurface exploration, drilling, and capital structures...")
     exploration = user_inputs.exploration_specs
-    total_exploration_cost = ExplorationCost(
+    geotes.total_exploration_cost = ExplorationCost(
         exploration["field_type"], exploration["wells_count"],
         exploration["target_depth"], exploration["cost_multiplier"],
     ).exploration_cost_calc()
-    field_permitting = initialization.BASE_PERMITTING_COST * initialization.PPI_MULTIPLIER
+    geotes.field_permitting = user_inputs.engineering["base_permitting_cost"] * user_inputs.engineering["ppi_multiplier"]
 
+    
+    # Updated code: no longer have option for reversible or separate wells
+    # There is a hot well and a cold well. Can be operated in push-pull or continuous mode
+    # There will be a pump on the surface to overcome the pressure drops
+    
+    # Drilling costs, maintenance costs and make-up water are calculated via GETEM
+    # Pump power consumption is calculated via our own method
+    # Pump cost and maintenance is calculated via GETEM
+    
+    if geotes.cost_mode == 'GETEM':
+    
+        # Hot well drilling cost
+        hot_drilling_cost = DrillingCostUpdated(
+            geotes.Nwell_hot,
+            0,
+            geotes.depth,
+            geotes.thickness,
+            "Small",
+            1,
+            1.5,
+            "Deviated",
+            "Liner",
+        )
+        
+        a = hot_drilling_cost.WellCost()
+        geotes.hotWell.drilling_cost = hot_drilling_cost.TotalDC(a)
+    
+        # Cold well drilling cost
+        cld_drilling_cost = DrillingCostUpdated(
+            geotes.Nwell_cld,
+            0,
+            geotes.depth,
+            geotes.thickness,
+            "Small",
+            1,
+            1.5,
+            "Deviated",
+            "Liner",
+        )
+        
+        b = cld_drilling_cost.WellCost()
+        geotes.cldWell.drilling_cost = cld_drilling_cost.TotalDC(b)
+    
+    elif geotes.cost_mode == 'cost_per_well':
+        geotes.hotWell.drilling_cost = geotes.hotWell.cost_per_well_hot * geotes.Nwell_hot
+        geotes.cldWell.drilling_cost = geotes.cldWell.cost_per_well_cld * geotes.Nwell_cld
+    elif geotes.cost_mode == 'cost_per_m':
+        geotes.hotWell.drilling_cost = geotes.hotWell.cost_per_well * geotes.Nwell_hot * geotes.hotWell.depth
+        geotes.cldWell.drilling_cost = geotes.cldWell.cost_per_well * geotes.Nwell_cld * geotes.cldWell.depth
+    
+    # Total well cost
+    geotes.total_well_cost = geotes.hotWell.drilling_cost + geotes.cldWell.drilling_cost
+    
+    # Pump cost
+    if geotes.flow_control == 'push-pull':
+        geotes.subsurfacePump.Npump = geotes.Nwell_hot + geotes.Nwell_cld
+    if geotes.flow_control == 'continuous':
+        geotes.subsurfacePump.Npump = geotes.Nwell_hot
+        
+    # If GETEM methods are used to calculate pump costs, then these have been calculated already so skip calculation routines
+    if geotes.subsurfacePump.cost_mode != "GETEM":
+        geotes.subsurfacePump.calculate_pump_cost()
+    geotes.total_pump_cost = geotes.subsurfacePump.totalCost
+
+    # Flowline cost    
+    eng = user_inputs.engineering
+    geotes.Charge_FlowLineCost = eng['flowline_length_m'] * 3.28084 * eng['piping_cost_usd_ft'] * (geotes.Nwell_hot + geotes.Nwell_cld)
+
+    # Total subsurface capital cost
+    geotes.total_UTES_cost = (
+        geotes.total_exploration_cost
+        + geotes.field_permitting
+        + geotes.hotWell.drilling_cost
+        + geotes.cldWell.drilling_cost
+        + geotes.total_pump_cost
+        + geotes.Charge_FlowLineCost
+    )
+    
+    
+    # Maintenance costs
+    geotes.well_field_maintenance = 0.015 * (
+        geotes.hotWell.drilling_cost
+        + geotes.cldWell.drilling_cost
+        + geotes.Charge_FlowLineCost
+    )
+
+    # Make up water cost
+    SubsurfaceWaterLoss = eng["oil_saturation"] + eng["subsurface_water_loss_base"]
+    geotes.makeup_water_cost = (
+        eng["makeup_water_unit_cost"]
+        * geotes.Nwell_hot
+        * (geotes.hotWell.fluids.mdot0 * 18.0917 * 34.2857 * 365.0)
+        * SubsurfaceWaterLoss
+    )
+    
+    # Subsurface pump maintenance
+    # If GETEM methods are used to calculate pump costs, then these have been calculated already so skip calculation routines
+    if geotes.subsurfacePump.cost_mode != "GETEM":
+        geotes.pump_maintenance = 0.05 * geotes.total_pump_cost 
+
+    geotes.annual_tax_insurance = user_inputs.finance["property_tax_rate"] * geotes.total_UTES_cost
+
+    geotes.total_UTES_OM = (
+        geotes.well_field_maintenance
+        + geotes.pump_maintenance
+        + geotes.makeup_water_cost
+        + geotes.annual_tax_insurance
+    )
+
+
+    econ.subsurface_capital_cost = geotes.total_UTES_cost
+    econ.OnM_subsurface = geotes.total_UTES_OM
+
+    econ.surface_capital_cost = csp.total_cost + LTPC.total_cost
+    econ.OnM_surface = econ.OnM * econ.surface_capital_cost
+    econ.Ein = geotes.subsurfacePump.Wtot_charge / 1e3 
+    econ.Eout = LTPC.Wout_tot - geotes.subsurfacePump.Wtot_discharge / 1e3 - LTPC.fan_tot
+    econ.calc_fcr()
+    econ.calc_levelized_cost("E")
+    
+    econ.annual_capex = econ.total_capital_cost * econ.CRF
+    econ.annual_total = (econ.total_capital_cost * econ.CRF + econ.OnM_total)
+    
+    econ.annual_capex_ITC = econ.total_capital_cost_ITC * econ.CRF
+    econ.annual_total_ITC = (econ.total_capital_cost_ITC * econ.CRF + econ.OnM_total)
+
+    # Arrays of capex and LCOE are useful for plotting
+    Ccap = np.array(
+        [
+            geotes.total_exploration_cost,
+            geotes.field_permitting,
+            geotes.hotWell.drilling_cost,
+            geotes.cldWell.drilling_cost,
+            geotes.total_pump_cost, 
+            geotes.Charge_FlowLineCost,
+            csp.total_cost,
+            LTPC.total_cost,
+        ],
+        dtype=float,
+    )
+    plant.Ccap = Ccap / 1e6
+    plant.LCOE_dist = np.concatenate((Ccap * econ.FCR, [econ.OnM_subsurface, econ.OnM_surface])) / econ.Eout / 1e6
+    
+    # The LCOE that is attributable to geotes    
+    geotes.LCOE = (
+        np.sum(Ccap[:6]) * econ.FCR * 1e6 + econ.OnM_subsurface
+    ) / (econ.Eout * geotes.energy_out_tot / LTPC.Qin_tot) / 1e6
+    geotes.LCOE_ITC = (
+        np.sum(Ccap[:6]) * econ.FCR * 1e6 * (1.0 - econ.ITC) + econ.OnM_subsurface
+    ) / (econ.Eout * geotes.energy_out_tot / LTPC.Qin_tot) / 1e6
+    
+    # Create a dictionary to be written out of the main economic results
+    econ.outputs = {
+        "Total capital cost, M$" :econ.total_capital_cost / 1e6,
+        "Annual capital cost, M$": econ.annual_capex / 1e6,
+        "Total annual cost (inc. O&M), M$ ": econ.annual_total/1e6,
+        "LCOE, $/kWh": econ.LCOE,
+        "Total capital cost (inc. ITC), M$" :econ.total_capital_cost_ITC / 1e6,
+        "Annual capital cost (inc. ITC), M$": econ.annual_capex_ITC / 1e6,
+        "Total annual cost (inc. O&M) (inc. ITC), M$ ": econ.annual_total_ITC/1e6,
+        "LCOE (inc. ITC), $/kWh": econ.LCOE_ITC, 
+        "Exploration cost, M$":geotes.total_exploration_cost/1e6,
+        "Permitting, M$":geotes.field_permitting/1e6,
+        "Hot well drilling, M$":geotes.hotWell.drilling_cost/1e6,
+        "Cold well drilling, M$":geotes.cldWell.drilling_cost/1e6,
+        "Subsurface pumps, M$":geotes.total_pump_cost/1e6, 
+        "Flow line, M$":geotes.Charge_FlowLineCost/1e6,
+        "CSP, M$":csp.total_cost/1e6,
+        "Low-temp. power cycle, M$":LTPC.total_cost/1e6,     
+        "Exploration LCOE, $/kWh":geotes.total_exploration_cost * econ.FCR/ econ.Eout/1e6,
+        "Permitting, LCOE, $/kWh":geotes.field_permitting* econ.FCR/ econ.Eout/1e6,
+        "Hot well drilling, LCOE, $/kWh":geotes.hotWell.drilling_cost* econ.FCR/ econ.Eout/1e6,
+        "Cold well drilling, LCOE, $/kWh":geotes.cldWell.drilling_cost* econ.FCR/ econ.Eout/1e6,
+        "Subsurface pumps, LCOE, $/kWh":geotes.total_pump_cost* econ.FCR/ econ.Eout/1e6, 
+        "Flow line, LCOE, $/kWh":geotes.Charge_FlowLineCost* econ.FCR/ econ.Eout/1e6,
+        "CSP, LCOE, $/kWh":csp.total_cost* econ.FCR/ econ.Eout/1e6,
+        "Low-temp. power cycle, LCOE, $/kWh":LTPC.total_cost* econ.FCR/ econ.Eout/1e6,
+        "Subsurface O&M, $/kWh":econ.OnM_subsurface / econ.Eout / 1e6,
+        "Surface O&M, $/kWh":econ.OnM_surface/ econ.Eout / 1e6,
+        }
+
+    
+    return
+
+    '''
+    return SimpleNamespace(
+        plant=plant,
+        exploration_cost=total_exploration_cost,
+        permitting_cost=field_permitting,
+        hot_drill_cost=geotes.hotWell.drilling_cost,
+        cld_drill_cost=geotes.cldWell.drilling_cost,
+        pump_design_W=geotes.subsurfacePump.W0,
+        charge_flowline=Charge_FlowLineCost,
+        subsurface_capital=SubsurfaceCapitalCost,
+        subsurface_om=SubsurfaceOandMCost,
+        charging_hours=charging_hours,
+        discharging_hours=discharging_hours,
+        discharge_air_fan=discharge_air_fan,
+        geotes_max_hours=geotes_max_hours,
+        geotes_max_elec=geotes_max_elec,
+        geotes_capacity_hours=geotes_capacity_hours,
+        geotes_capacity_elec=geotes_capacity_elec,
+        geotes_lcoe=econ.LCOE,
+        geotes_lcoe_itc=econ.LCOE_ITC,
+        net_electricity=net_elec,
+        capacity_factor=capacity_factor,
+        charge_pump_energy=Energy_charge_prod,
+        discharge_pump_energy=Energy_discharge_prod,
+        qload=qload,
+    )
+    '''
+    '''
     zero_duty = (0.0, 0.0)
     utes_costs = None
     if isinstance(geotes, UTESAdapter):
@@ -210,6 +554,7 @@ def calculate_costs(plant, qload_hourly):
             + discharge_makeup_water + annual_tax_insurance
         )
 
+    
     print("💰 Calculating plant-level LCOE and capacity metrics...")
     year_start = (n_years - 1) * 8760
     year_end = n_years * 8760
@@ -347,36 +692,5 @@ def calculate_costs(plant, qload_hourly):
         else discharging_hours * discharge_prod_duty[0]
     )
 
-    return SimpleNamespace(
-        plant=plant,
-        exploration_cost=total_exploration_cost,
-        permitting_cost=field_permitting,
-        charge_drill_prod=charge_drill_prod_cost,
-        charge_drill_inj=charge_drill_inj_cost,
-        charge_prod_duty=charge_prod_duty,
-        charge_inj_duty=charge_inj_duty,
-        charge_flowline=charge_flowline_cost,
-        discharge_drill_prod=discharge_drill_prod_cost,
-        discharge_drill_inj=discharge_drill_inj_cost,
-        discharge_prod_duty=discharge_prod_duty,
-        discharge_inj_duty=discharge_inj_duty,
-        discharge_flowline=discharge_flowline_cost,
-        subsurface_capital=subsurface_capital_cost,
-        subsurface_om=subsurface_om,
-        charging_hours=charging_hours,
-        discharging_hours=discharging_hours,
-        discharge_air_fan=discharge_air_fan,
-        geotes_max_hours=geotes_max_hours,
-        geotes_max_elec=geotes_max_elec,
-        geotes_capacity_hours=geotes_capacity_hours,
-        geotes_capacity_elec=geotes_capacity_elec,
-        geotes_lcoe=geotes_lcoe,
-        geotes_lcoe_itc=geotes_lcoe_itc,
-        net_electricity=net_electricity,
-        capacity_factor=capacity_factor,
-        charge_pump_energy=charge_pump_energy_wh,
-        discharge_pump_energy=discharge_pump_energy_wh,
-        year_start=year_start,
-        year_end=year_end,
-        qload=qload,
-    )
+    '''
+    

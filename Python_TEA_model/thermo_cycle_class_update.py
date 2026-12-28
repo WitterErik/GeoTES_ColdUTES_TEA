@@ -59,7 +59,7 @@ class thermo_cycle_class:
             self.Qout0 = self.Qin0 - self.Wout0
             self.Qout0 = self.Qin0 - self.Wout0
             if PC_design.get("jdm_cost_mode", False):
-                self.Qrej0 = 0.0
+                self.Qrej0 = self.Qout0#0.0 #putting 0 here doesn't seem right
             else:
                 self.Qrej0 = self.Qout0
 
@@ -135,6 +135,7 @@ class thermo_cycle_class:
         self.Wout_tot = 0.0
         self.Win_tot = 0.0
         self.Qout_tot = 0.0
+        self.fan_tot = 0.0
         self.capacity_factor = 0.0
 
         self.power_block_cost = 0.0

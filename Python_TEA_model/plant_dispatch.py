@@ -2,7 +2,7 @@
 
 import numpy as np
 
-import user_inputs
+import CSP_GeoTES_user_inputs as user_inputs
 from SAM.call_SAM import call_SAM
 
 
@@ -36,8 +36,6 @@ def run_dispatch(plant):
     )
     power_cycle.Tamb = np.tile(np.asarray(sam_output.Tamb, dtype=float).ravel(), n_years)
 
-    geotes.energy = np.zeros(total_hours, dtype=float)
-    geotes.power = np.zeros(total_hours, dtype=float)
     csp.dumped = np.zeros(total_hours, dtype=float)
     power_cycle.Qin = np.zeros(total_hours, dtype=float)
     qload = float(user_inputs.qload)
@@ -57,7 +55,7 @@ def run_dispatch(plant):
         qload_hourly = np.zeros(total_hours, dtype=float)
 
         for i in range(1, total_hours):
-            geotes.energy[i] = geotes.energy[i - 1]
+            geotes.E[i] = geotes.E[i - 1]
             hour = (i % 24) + 1
             hour_of_year = (i % 8760) + 1
 
@@ -79,43 +77,43 @@ def run_dispatch(plant):
                     power_cycle.Qin[i] = power_cycle.Qin0
                     power_cycle.interpolate_off_design(i)
                     available_charge = csp.power[i] - power_cycle.Qin0
-                    if available_charge < geotes.Qmax:
-                        geotes.power[i] = available_charge
+                    if available_charge < geotes.max_charge_rate:
+                        geotes.Q[i] = available_charge
                     else:
-                        geotes.power[i] = geotes.Qmax
-                        csp.dumped[i] = available_charge - geotes.Qmax
-                    geotes.energy[i] = (
-                        geotes.energy[i - 1]
-                        + geotes.power[i] * dt * geotes.recovery
+                        geotes.Q[i] = geotes.max_charge_rate
+                        csp.dumped[i] = available_charge - geotes.max_charge_rate
+                    geotes.E[i] = (
+                        geotes.E[i - 1]
+                        + geotes.Q[i] * dt * geotes.recovery
                     )
                 else:
                     required_discharge = power_cycle.Qin0 - csp.power[i]
-                    if required_discharge * dt < geotes.energy[i - 1]:
-                        geotes.power[i] = -required_discharge
-                        geotes.energy[i] = geotes.energy[i - 1] + geotes.power[i]
+                    if required_discharge * dt < geotes.E[i - 1]:
+                        geotes.Q[i] = -required_discharge
+                        geotes.E[i] = geotes.E[i - 1] + geotes.Q[i]
                         power_cycle.Qin[i] = power_cycle.Qin0
                         power_cycle.interpolate_off_design(i)
                     else:
-                        geotes.power[i] = -geotes.energy[i - 1] / dt
-                        geotes.energy[i] = geotes.energy[i - 1] + geotes.power[i]
-                        power_cycle.Qin[i] = csp.power[i] - geotes.power[i]
+                        geotes.Q[i] = -geotes.E[i - 1] / dt
+                        geotes.E[i] = geotes.E[i - 1] + geotes.Q[i]
+                        power_cycle.Qin[i] = csp.power[i] - geotes.Q[i]
                         power_cycle.interpolate_off_design(i)
             else:
                 available_charge = csp.power[i]
-                if available_charge < geotes.Qmax:
-                    geotes.power[i] = available_charge
+                if available_charge < geotes.max_charge_rate:
+                    geotes.Q[i] = available_charge
                 else:
-                    geotes.power[i] = geotes.Qmax
-                    csp.dumped[i] = available_charge - geotes.Qmax
-                geotes.energy[i] = (
-                    geotes.energy[i - 1]
-                    + geotes.power[i] * dt * geotes.recovery
+                    geotes.Q[i] = geotes.max_charge_rate
+                    csp.dumped[i] = available_charge - geotes.max_charge_rate
+                geotes.E[i] = (
+                    geotes.E[i - 1]
+                    + geotes.Q[i] * dt * geotes.recovery
                 )
 
         return qload_hourly
 
     for i in range(1, total_hours):
-        geotes.energy[i] = geotes.energy[i - 1]
+        geotes.E[i] = geotes.E[i - 1]
         hour = (i % 24) + 1
         # MATLAB resets houry to 1 at the start of each 8760-hour year.
         hour_of_year = (i % 8760) + 1
@@ -133,46 +131,46 @@ def run_dispatch(plant):
                 power_cycle.interpolate_off_design(i)
                 qload_hourly[i] = qload
                 available_charge = csp.power[i] - power_cycle.Qin0 - qload
-                geotes.power[i] = min(available_charge, geotes.Qmax)
-                csp.dumped[i] = max(available_charge - geotes.Qmax, 0.0)
-                geotes.energy[i] = (
-                    geotes.energy[i - 1] + geotes.power[i] * dt * geotes.recovery
+                geotes.Q[i] = min(available_charge, geotes.max_charge_rate)
+                csp.dumped[i] = max(available_charge - geotes.max_charge_rate, 0.0)
+                geotes.E[i] = (
+                    geotes.E[i - 1] + geotes.Q[i] * dt * geotes.recovery
                 )
             else:
                 required_discharge = power_cycle.Qin0 + qload - csp.power[i]
-                if required_discharge * dt < geotes.energy[i - 1]:
-                    geotes.power[i] = -required_discharge
-                    geotes.energy[i] = geotes.energy[i - 1] + geotes.power[i]
+                if required_discharge * dt < geotes.E[i - 1]:
+                    geotes.Q[i] = -required_discharge
+                    geotes.E[i] = geotes.E[i - 1] + geotes.Q[i]
                     power_cycle.Qin[i] = power_cycle.Qin0
                     power_cycle.interpolate_off_design(i)
                     qload_hourly[i] = qload
                 else:
-                    geotes.power[i] = -geotes.energy[i - 1] / dt
-                    geotes.energy[i] = geotes.energy[i - 1] + geotes.power[i]
-                    if csp.power[i] + geotes.power[i] > power_cycle.Qin0:
+                    geotes.Q[i] = -geotes.E[i - 1] / dt
+                    geotes.E[i] = geotes.E[i - 1] + geotes.Q[i]
+                    if csp.power[i] + geotes.Q[i] > power_cycle.Qin0:
                         power_cycle.Qin[i] = power_cycle.Qin0
                         power_cycle.interpolate_off_design(i)
-                        qload_hourly[i] = csp.power[i] + geotes.power[i] - power_cycle.Qin0
+                        qload_hourly[i] = csp.power[i] + geotes.Q[i] - power_cycle.Qin0
                     else:
-                        power_cycle.Qin[i] = csp.power[i] - geotes.power[i]
+                        power_cycle.Qin[i] = csp.power[i] - geotes.Q[i]
                         power_cycle.interpolate_off_design(i)
         elif csp.power[i] > qload:
             qload_hourly[i] = qload
             available_charge = csp.power[i] - qload
-            geotes.power[i] = min(available_charge, geotes.Qmax)
-            csp.dumped[i] = max(available_charge - geotes.Qmax, 0.0)
-            geotes.energy[i] = (
-                geotes.energy[i - 1] + geotes.power[i] * dt * geotes.recovery
+            geotes.Q[i] = min(available_charge, geotes.max_charge_rate)
+            csp.dumped[i] = max(available_charge - geotes.max_charge_rate, 0.0)
+            geotes.E[i] = (
+                geotes.E[i - 1] + geotes.Q[i] * dt * geotes.recovery
             )
         else:
             required_discharge = qload - csp.power[i]
-            if required_discharge * dt < geotes.energy[i - 1]:
-                geotes.power[i] = -required_discharge
-                geotes.energy[i] = geotes.energy[i - 1] + geotes.power[i]
+            if required_discharge * dt < geotes.E[i - 1]:
+                geotes.Q[i] = -required_discharge
+                geotes.E[i] = geotes.E[i - 1] + geotes.Q[i]
                 qload_hourly[i] = qload
             else:
-                geotes.power[i] = -geotes.energy[i - 1] / dt
-                geotes.energy[i] = geotes.energy[i - 1] + geotes.power[i]
-                qload_hourly[i] = csp.power[i] - geotes.power[i]
+                geotes.Q[i] = -geotes.E[i - 1] / dt
+                geotes.E[i] = geotes.E[i - 1] + geotes.Q[i]
+                qload_hourly[i] = csp.power[i] - geotes.Q[i]
 
     return qload_hourly
