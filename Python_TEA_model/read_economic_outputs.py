@@ -9,6 +9,12 @@ import numpy as np
 import pandas as pd
 
 
+# separate LCOE categories
+# 1: Subsurface & Wellfield: exploration, permitting, hot/cold drilling, subsurface pumps
+# 2. Surface Transport & Power: flow line and low-temp power cycle
+# 3. Solar Thermal: CSP
+# 4: Total O&M: subsurface & surface operations
+
 REPORTING_FOLDER = Path(r"C:\Users\rbarney\Box Sync\GeoTES-DemoWithPRM\Reporting\FY27Q1")
 SHEET_NAME = "economic outputs"
 OUTPUT_FOLDER = Path(__file__).resolve().parent / "Outputs"
