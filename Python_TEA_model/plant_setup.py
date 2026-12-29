@@ -19,10 +19,10 @@ from thermo_cycle_class_update import thermo_cycle_class
 # manually specify the path from this directory to the one that contains
 # the Cold-UTES code
 # For JDM
-target_dir = Path(__file__).resolve().parents[3] / "FY25_Data_Center_Cooling/FY25_DMA_Initiative_Cold_UTES/TEA Codes/"
+#target_dir = Path(__file__).resolve().parents[3] / "FY25_Data_Center_Cooling/FY25_DMA_Initiative_Cold_UTES/TEA Codes/"
 
 # For RB
-#target_dir = Path(__file__).resolve().parents[2] / "FY25_DMA_Initiative_Cold_UTES" / "TEA Codes"
+target_dir = Path(__file__).resolve().parents[2] / "FY25_DMA_Initiative_Cold_UTES" / "TEA Codes"
 
 sys.path.insert(0, str(target_dir))
 
