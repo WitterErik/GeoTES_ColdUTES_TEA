@@ -41,6 +41,7 @@ CASE_LABELS = {
     "Results/Commercial/reduce_CSP_and_increase_flow_rate": "Red. CSP inc. flow",
 }
 GROUP_LABELS = {"1-spot": "One Spot", "Demo": "Demo", "Commercial": "Commercial"}
+GROUP_POWER = {"1-spot": "100 kW", "Demo": "15 MW", "Commercial": "45 MW"}
 
 
 def read_economic_outputs(folder=REPORTING_FOLDER):
@@ -130,20 +131,22 @@ def plot_lcoe_comparison(summary, chart_path, title):
     labels = [CASE_LABELS.get(case, fill(case.removeprefix("Results/").replace("_", " "), width=20))
               for case in summary["Case"]]
     axis.set_xticklabels(labels, fontsize=8, rotation=45, ha="right")
-    separators = [positions[0] - 0.5]
-    separators.extend((positions[index - 1] + positions[index]) / 2 for index in group_changes)
-    separators.append(positions[-1] + 0.5)
-    for separator in separators:
-        axis.plot([separator, separator], [0, -0.28], color="#bbbbbb", linewidth=0.8,
-                  transform=axis.get_xaxis_transform(), clip_on=False)
-    for group, group_label in GROUP_LABELS.items():
-        group_positions = positions[summary["Case"].str.startswith(f"Results/{group}/").to_numpy()]
-        if len(group_positions):
-            axis.text(group_positions.mean(), -0.23, group_label, transform=axis.get_xaxis_transform(),
-                      ha="center", va="top")
+    if group_changes:
+        separators = [positions[0] - 0.5]
+        separators.extend((positions[index - 1] + positions[index]) / 2 for index in group_changes)
+        separators.append(positions[-1] + 0.5)
+        for separator in separators:
+            axis.plot([separator, separator], [0, -0.28], color="#bbbbbb", linewidth=0.8,
+                      transform=axis.get_xaxis_transform(), clip_on=False)
+        for group, group_label in GROUP_LABELS.items():
+            group_positions = positions[summary["Case"].str.startswith(f"Results/{group}/").to_numpy()]
+            if len(group_positions):
+                group_label = f"{group_label} ({GROUP_POWER[group]})"
+                axis.text(group_positions.mean(), -0.23, group_label, transform=axis.get_xaxis_transform(),
+                          ha="center", va="top")
     axis.set_ylabel("LCOE ($/kWh)")
     axis.set_title(title)
-    axis.legend(title="LCOE contribution", loc="upper left", bbox_to_anchor=(1.01, 1))
+    axis.legend(loc="upper left", bbox_to_anchor=(1.01, 1))
     axis.set_axisbelow(True)
     axis.grid(axis="y", alpha=0.25)
     figure.tight_layout()
@@ -158,13 +161,13 @@ def save_lcoe_comparison(summary, output_folder=OUTPUT_FOLDER):
     chart_path = output_folder / "lcoe_comparison.png"
     summary.to_csv(csv_path, index=False)
     plot_lcoe_comparison(summary, chart_path, "LCOE by case (before ITC)")
-    for group in ("1-spot", "Demo", "Commercial"):
+    for group, power in GROUP_POWER.items():
         group_summary = summary[summary["Case"].str.startswith(f"Results/{group}/")]
         if group_summary.empty:
             warnings.warn(f"No results found for {group}")
             continue
         group_chart_path = output_folder / f"lcoe_comparison_{group.lower()}.png"
-        plot_lcoe_comparison(group_summary, group_chart_path, f"{group} LCOE (before ITC)")
+        plot_lcoe_comparison(group_summary, group_chart_path, f"{GROUP_LABELS[group]} ({power}) LCOE (before ITC)")
         print(f"  {group} chart: {group_chart_path}")
     return csv_path, chart_path
 
